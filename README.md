@@ -53,7 +53,7 @@ for finding new, ordinary content on purpose.
 - **Queue and download:** select several results with `V`, then play or
   download them, as video or audio only.
 - **Made for Vim users, and rice-friendly:** `hjkl`, counts like `5j`, 8 color
-  themes (catppuccin by default) and a `terminal` theme that follows pywal.
+  themes (`terminal` by default, which follows pywal) and 7 others.
 
 ## Install
 
