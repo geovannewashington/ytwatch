@@ -25,7 +25,7 @@ var Roles = []string{
 }
 
 // Default is the theme used when none is configured.
-const Default = "catppuccin"
+const Default = "terminal"
 
 // Theme is a named set of colours. A colour is a hex value such as "#a7c080"
 // or a terminal palette number from 0 to 255 such as "2".
@@ -45,7 +45,7 @@ func colors(accent, secondary, live, short, vod, muted, subtle, border, errorCol
 }
 
 var presets = []Theme{
-	// catppuccin is the Mocha flavor of Catppuccin, and the default.
+	// catppuccin is the Mocha flavor of Catppuccin.
 	{"catppuccin", colors("#a6e3a1", "#94e2d5", "#f38ba8", "#f9e2af", "#fab387", "#7f849c", "#a6adc8", "#45475a", "#f38ba8")},
 	{"everforest", colors("#a7c080", "#83c092", "#e67e80", "#dbbc7f", "#e69875", "#859289", "#9da9a0", "#4f5b58", "#e67e80")},
 	{"gruvbox", colors("#b8bb26", "#8ec07c", "#fb4934", "#fabd2f", "#fe8019", "#928374", "#a89984", "#504945", "#fb4934")},
@@ -53,7 +53,7 @@ var presets = []Theme{
 	{"tokyonight", colors("#9ece6a", "#7dcfff", "#f7768e", "#e0af68", "#ff9e64", "#737aa2", "#a9b1d6", "#3b4261", "#f7768e")},
 	{"rose-pine", colors("#9ccfd8", "#c4a7e7", "#eb6f92", "#f6c177", "#ebbcba", "#6e6a86", "#908caa", "#403d52", "#eb6f92")},
 	{"dracula", colors("#50fa7b", "#8be9fd", "#ff5555", "#f1fa8c", "#ffb86c", "#6272a4", "#b6b9c9", "#44475a", "#ff5555")},
-	// terminal uses the terminal's own 16 colours, so the interface follows
+	// terminal is the default. It uses the terminal's own 16 colours, so the interface follows
 	// whatever palette the terminal or a tool such as pywal sets.
 	{"terminal", colors("2", "6", "1", "3", "5", "8", "7", "8", "1")},
 }

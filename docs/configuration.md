@@ -28,7 +28,7 @@ dir = "~/Downloads/ytwatch"
 args = []                     # extra yt-dlp arguments, for example ["--embed-metadata"]
 
 [theme]
-name = "catppuccin"           # everforest, gruvbox, nord, tokyonight, rose-pine, dracula, terminal
+name = "terminal"             # catppuccin, everforest, gruvbox, nord, tokyonight, rose-pine, dracula
 # accent = "#a6e3a1"          # any color: accent, secondary, live, short, vod, muted, subtle, border, error
 
 [preview]
