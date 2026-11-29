@@ -81,6 +81,9 @@ var (
 	mainRanking     = ranking{base: 0, step: 10}
 	playlistRanking = ranking{base: 86, step: 40}
 	liveRanking     = ranking{base: 365, step: 10, onlyLive: true}
+	// channelLiveRanking is for the streams on the Streams tab of the matched
+	// channel. They are boosted, so it only orders them among themselves.
+	channelLiveRanking = ranking{base: 3, step: 10, onlyLive: true}
 )
 
 var (
@@ -141,6 +144,7 @@ type topChannel struct {
 	once    sync.Once
 	ready   chan struct{}
 	id      string // written once before ready is closed
+	name    string // the channel name, written with id
 	query   string // the search text, folded by foldName
 	pending atomic.Int32
 }
@@ -156,7 +160,7 @@ func newTopChannel(query string, sources int) *topChannel {
 // finish says that one source has given up looking for the channel.
 func (c *topChannel) finish() {
 	if c.pending.Add(-1) <= 0 {
-		c.settle("")
+		c.settle("", "")
 	}
 }
 
@@ -194,10 +198,11 @@ func foldName(s string) string {
 	return b.String()
 }
 
-// settle fixes the channel ID, or "" for no channel. Only the first call counts.
-func (c *topChannel) settle(id string) {
+// settle fixes the channel ID and name, or "" for no channel. Only the first
+// call counts.
+func (c *topChannel) settle(id, name string) {
 	c.once.Do(func() {
-		c.id = id
+		c.id, c.name = id, name
 		close(c.ready)
 	})
 }
@@ -287,8 +292,9 @@ func SearchPage(
 	// The live page has nothing to show when live and upcoming are hidden.
 	skipLive := hidden[media.KindLive] && hidden[media.KindUpcoming]
 
-	// The main query and the live page can each return the matched channel.
-	sources := 2
+	// The main query, the live page and the channel lookup can each return the
+	// matched channel. The lookup only runs when the live page does.
+	sources := 3
 	if skipLive {
 		sources = 1
 	}
@@ -410,6 +416,11 @@ func SearchPage(
 					&uniqueCount,
 					emit,
 				)
+			})
+		}
+		if !skipLive && channel != nil {
+			queries = append(queries, func() queryResult {
+				return runChannelStreams(searchCtx, query, loc, channel, &seen, &uniqueCount, emit)
 			})
 		}
 		// Hidden kinds are not even requested.
@@ -600,7 +611,7 @@ func runQueryFrom(
 			// A channel is not a video and has no page here. Its ID tells which
 			// streams belong to the channel the user searched for.
 			if channel != nil {
-				channel.settle(video.ID)
+				channel.settle(video.ID, video.Title)
 			}
 			continue
 		}
@@ -659,6 +670,76 @@ func runQueryFrom(
 	}
 
 	return queryResult{rows: rows, listed: listed}
+}
+
+// channelStreamsCount is how many entries of the Streams tab are read. Streams
+// that have not started come first, so it must be more than the live ones.
+const channelStreamsCount = 40
+
+// runChannelStreams finds the channel that YouTube matches to the query and
+// emits the streams it has on air now, ahead of every other result. The main
+// query and the live page do not return that channel when the query is only
+// close to its name ("caz tv futebol" for CazéTV), and the live page may not
+// list its streams at all. The normal results page does the matching itself:
+// the channel comes first, as it does on YouTube.
+func runChannelStreams(
+	ctx context.Context,
+	query string,
+	loc locale.Locale,
+	channel *topChannel,
+	seen *sync.Map,
+	uniqueCount *atomic.Int64,
+	emit func(Event),
+) queryResult {
+	// The videos of the page are not used: the search has its own sources. The
+	// lookup only tells the channel to channel, so it has its own seen set.
+	var lookupSeen sync.Map
+	var lookupCount atomic.Int64
+	result := runQueryFrom(
+		ctx,
+		resultsURL(query, Filters{}),
+		0,
+		channelLookahead*2,
+		loc,
+		mainRanking,
+		false,
+		channel,
+		nil,
+		&lookupSeen,
+		&lookupCount,
+		func(Event) {},
+	)
+	id := channel.current()
+	if id == "" {
+		return result
+	}
+
+	// Only streams on air are wanted from the tab.
+	hidden := map[media.Kind]bool{media.KindUpcoming: true, media.KindPastLive: true}
+
+	return runQueryFrom(
+		ctx,
+		"https://www.youtube.com/channel/"+id+"/streams",
+		0,
+		channelStreamsCount,
+		loc,
+		channelLiveRanking,
+		false,
+		nil,
+		hidden,
+		seen,
+		uniqueCount,
+		func(e Event) {
+			if e.Kind == EventResult && e.Video.IsCurrentlyLive() {
+				e.Video.ChannelID = id
+				if e.Video.Channel == "" {
+					e.Video.Channel = channel.name
+				}
+				e.Rank -= channelStreamBoost
+			}
+			emit(e)
+		},
+	)
 }
 
 // playlistSearchURL is YouTube's results page filtered to playlists. The ytsearch

@@ -391,6 +391,49 @@ esac
 	}
 }
 
+func TestSearchFindsTheStreamsOfAChannelThatMatchesAnInexactQuery(t *testing.T) {
+	// The query is not the name of the channel, so the name does not match, and
+	// the live page does not list the streams of the channel at all. Only the
+	// normal results page gives the channel, and its Streams tab the streams.
+	rank := runFakeSearch(t, `#!/bin/sh
+case "$*" in
+  *--dump-single-json*) exit 1 ;;
+  *LIVEPAGE*)
+    printf '%s\n' '{"id":"streamother01","title":"Other","live_status":"is_live","channel_id":"UCother","channel":"Somebody"}'
+    ;;
+  *'/channel/UCchannel1/streams'*)
+    printf '%s\n' '{"id":"upcoming0001","title":"Soon","live_status":"is_upcoming"}'
+    printf '%s\n' '{"id":"streamown001","title":"Own","live_status":"is_live"}'
+    printf '%s\n' '{"id":"streamold001","title":"Old","live_status":"was_live"}'
+    ;;
+  *'results?search_query=topic')
+    printf '%s\n' '{"id":"UCchannel1","title":"A Different Name","url":"https://www.youtube.com/channel/UCchannel1"}'
+    printf '%s\n' '{"id":"pagevideo001","title":"Only on the page"}'
+    ;;
+  *'ytsearch50:topic'*)
+    printf '%s\n' '{"id":"first000001","title":"First"}'
+    ;;
+esac
+`)
+	if rank["streamown001"] >= rank["first000001"] {
+		t.Errorf("the stream of the matched channel should come first, ranks: %v", rank)
+	}
+	if _, found := rank["UCchannel1"]; found {
+		t.Error("the channel must not be a result")
+	}
+	if _, found := rank["pagevideo001"]; found {
+		t.Error("the videos of the lookup page are not results")
+	}
+	for _, id := range []string{"upcoming0001", "streamold001"} {
+		if _, found := rank[id]; found {
+			t.Errorf("%s is not on air and must not come from the Streams tab", id)
+		}
+	}
+	if rank["streamother01"] <= rank["first000001"] {
+		t.Errorf("a stream of another channel keeps its normal place, ranks: %v", rank)
+	}
+}
+
 func TestHiddenKindsAreLeftOutUnlessTheFilterAsksForThem(t *testing.T) {
 	all := []media.Kind{
 		media.KindShort,
