@@ -3,11 +3,13 @@ package youtube
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -133,6 +135,14 @@ func hiddenKinds(hide []media.Kind, f Filters) map[media.Kind]bool {
 // group, and ranks of different sources still never tie.
 const channelStreamBoost = 1_000_000
 
+// boostedRank moves a rank into the group of the streams of the channel the
+// user searched for, and puts the ones with more viewers first. The viewers
+// count 100 each, so they win over the position (10 per place) and the last
+// digit of the rank, which keeps the ranks of the sources apart, is kept.
+func boostedRank(rank int, viewers int64) int {
+	return rank - channelStreamBoost - int(min(max(viewers, 0), 100_000_000))*100
+}
+
 // channelLookahead is how many results the main query reads before it gives up
 // on finding a channel among them.
 const channelLookahead = 5
@@ -141,19 +151,27 @@ const channelLookahead = 5
 // main query. The live query waits for it, because a stream is promoted only
 // when it belongs to that channel.
 type topChannel struct {
-	once    sync.Once
-	ready   chan struct{}
-	id      string // written once before ready is closed
-	name    string // the channel name, written with id
-	query   string // the search text, folded by foldName
-	pending atomic.Int32
+	once  sync.Once
+	ready chan struct{}
+	id    string // written once before ready is closed
+	name  string // the channel name, written with id
+	// held are the streams of the channel that the main query and the live page
+	// listed. They are not emitted there but by runChannelStreams, which reads
+	// their viewers.
+	mu        sync.Mutex
+	held      []media.Video
+	listing   atomic.Int32  // the queries that may still hold a stream
+	allListed chan struct{} // closed when they have all ended
+	query     string        // the search text, folded by foldName
+	pending   atomic.Int32
 }
 
 // newTopChannel makes a topChannel that is settled by the first channel found
 // or, when none is, after sources calls of finish.
 func newTopChannel(query string, sources int) *topChannel {
-	c := &topChannel{ready: make(chan struct{}), query: foldName(query)}
+	c := &topChannel{ready: make(chan struct{}), allListed: make(chan struct{}), query: foldName(query)}
 	c.pending.Store(int32(sources))
+	c.listing.Store(2)
 	return c
 }
 
@@ -198,6 +216,34 @@ func foldName(s string) string {
 	return b.String()
 }
 
+// hold keeps a stream of the channel for runChannelStreams.
+func (c *topChannel) hold(v media.Video) {
+	c.mu.Lock()
+	c.held = append(c.held, v)
+	c.mu.Unlock()
+}
+
+// heldStreams are the streams that were held, once the main query and the live
+// page have ended.
+func (c *topChannel) heldStreams(ctx context.Context) []media.Video {
+	select {
+	case <-c.allListed:
+	case <-ctx.Done():
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	return slices.Clone(c.held)
+}
+
+// listed says that the main query or the live page has ended, with or without
+// streams held. The channel may be nil.
+func (c *topChannel) listed() {
+	if c != nil && c.listing.Add(-1) == 0 {
+		close(c.allListed)
+	}
+}
+
 // settle fixes the channel ID and name, or "" for no channel. Only the first
 // call counts.
 func (c *topChannel) settle(id, name string) {
@@ -205,16 +251,6 @@ func (c *topChannel) settle(id, name string) {
 		c.id, c.name = id, name
 		close(c.ready)
 	})
-}
-
-// current is the channel ID if it is known already, otherwise "".
-func (c *topChannel) current() string {
-	select {
-	case <-c.ready:
-		return c.id
-	default:
-		return ""
-	}
 }
 
 // wait blocks until the channel is known or the search ends.
@@ -365,7 +401,6 @@ func SearchPage(
 					end,
 					loc,
 					mainRanking,
-					filters.Type == TypeLive,
 					nil,
 					hidden,
 					&seen,
@@ -381,6 +416,8 @@ func SearchPage(
 			mainStart, mainEnd = 0, 0 // the search spec carries the count
 		}
 		queries = append(queries, func() queryResult {
+			defer channel.listed()
+
 			return runQueryFrom(
 				searchCtx,
 				fmt.Sprintf("ytsearch%d:%s", page*primary, query),
@@ -388,7 +425,6 @@ func SearchPage(
 				mainEnd,
 				loc,
 				mainRanking,
-				false,
 				channel,
 				hidden,
 				&seen,
@@ -399,6 +435,7 @@ func SearchPage(
 		if !skipLive {
 			liveStart, liveEnd := window(liveResultCount)
 			queries = append(queries, func() queryResult {
+				defer channel.listed()
 				// The results page filtered to live streams, in YouTube's own
 				// order. The normal search misses streams that YouTube shows
 				// in a "live now" card, and has no viewer-based order.
@@ -409,7 +446,6 @@ func SearchPage(
 					liveEnd,
 					loc,
 					liveRanking,
-					true,
 					channel,
 					hidden,
 					&seen,
@@ -529,14 +565,13 @@ func runQuery(
 	listEnd int,
 	loc locale.Locale,
 	order ranking,
-	liveQuery bool,
 	channel *topChannel,
 	hidden map[media.Kind]bool,
 	seen *sync.Map,
 	uniqueCount *atomic.Int64,
 	emit func(Event),
 ) queryResult {
-	return runQueryFrom(ctx, source, 0, listEnd, loc, order, liveQuery, channel, hidden, seen, uniqueCount, emit)
+	return runQueryFrom(ctx, source, 0, listEnd, loc, order, channel, hidden, seen, uniqueCount, emit)
 }
 
 // runQueryFrom is runQuery for the entries listStart to listEnd of source, both
@@ -548,7 +583,6 @@ func runQueryFrom(
 	listStart, listEnd int,
 	loc locale.Locale,
 	order ranking,
-	liveQuery bool,
 	channel *topChannel,
 	hidden map[media.Kind]bool,
 	seen *sync.Map,
@@ -638,19 +672,27 @@ func runQueryFrom(
 			video.WebpageURL = video.CanonicalURL()
 		}
 
+		// The streams of the channel that the results page gave are left to
+		// runChannelStreams, which reads the viewers of each one. The counts
+		// of a results page are not reliable, and the first copy of a stream
+		// is the one that is kept. This waits for the channel when it is not
+		// known yet.
+		var channelID string
+		onAir := channel != nil && video.IsCurrentlyLive()
+		if onAir {
+			checkedChannel() // do not wait for ourselves
+			if channelID = channel.wait(ctx); channelID != "" && video.ChannelID == channelID {
+				channel.hold(video)
+				continue
+			}
+		}
+
 		_, duplicate := seen.LoadOrStore(video.ID, struct{}{})
 		if !duplicate {
 			count := int(uniqueCount.Add(1))
 			rank := order.at(position)
-			if channel != nil && video.IsCurrentlyLive() {
-				id := channel.current()
-				if liveQuery {
-					checkedChannel() // do not wait for ourselves
-					id = channel.wait(ctx)
-				}
-				if channel.matches(video, id) {
-					rank -= channelStreamBoost
-				}
+			if onAir && channel.matches(video, channelID) {
+				rank = boostedRank(rank, 0)
 			}
 			emit(Event{Kind: EventResult, Video: video, Count: count, Rank: rank})
 		}
@@ -677,11 +719,16 @@ func runQueryFrom(
 const channelStreamsCount = 40
 
 // runChannelStreams finds the channel that YouTube matches to the query and
-// emits the streams it has on air now, ahead of every other result. The main
-// query and the live page do not return that channel when the query is only
-// close to its name ("caz tv futebol" for CazéTV), and the live page may not
-// list its streams at all. The normal results page does the matching itself:
-// the channel comes first, as it does on YouTube.
+// emits the streams it has on air now, ahead of every other result, the ones
+// with more viewers first. The main query and the live page do not return that
+// channel when the query is only close to its name ("caz tv futebol" for
+// CazéTV), and the live page may not list its streams at all. The normal
+// results page does the matching itself: the channel comes first, as it does
+// on YouTube.
+//
+// Three lists are read and joined, because each may miss a stream: the Streams
+// tab of the channel, the live page for its name, and the live page of the
+// query. The viewers of each stream are then read from its watch page.
 func runChannelStreams(
 	ctx context.Context,
 	query string,
@@ -702,44 +749,98 @@ func runChannelStreams(
 		channelLookahead*2,
 		loc,
 		mainRanking,
-		false,
 		channel,
 		nil,
 		&lookupSeen,
 		&lookupCount,
 		func(Event) {},
 	)
-	id := channel.current()
+	id := channel.wait(ctx)
 	if id == "" {
 		return result
 	}
 
-	// Only streams on air are wanted from the tab.
-	hidden := map[media.Kind]bool{media.KindUpcoming: true, media.KindPastLive: true}
-
-	return runQueryFrom(
-		ctx,
-		"https://www.youtube.com/channel/"+id+"/streams",
-		0,
-		channelStreamsCount,
-		loc,
-		channelLiveRanking,
-		false,
-		nil,
-		hidden,
-		seen,
-		uniqueCount,
-		func(e Event) {
+	// collect reads a list into a slice. Each list has its own seen set, so
+	// the streams found here are still new to the other sources.
+	collect := func(source string, end int, order ranking, hidden map[media.Kind]bool) []media.Video {
+		var found []media.Video
+		var localSeen sync.Map
+		var localCount atomic.Int64
+		runQueryFrom(ctx, source, 0, end, loc, order, nil, hidden, &localSeen, &localCount, func(e Event) {
 			if e.Kind == EventResult && e.Video.IsCurrentlyLive() {
-				e.Video.ChannelID = id
-				if e.Video.Channel == "" {
-					e.Video.Channel = channel.name
-				}
-				e.Rank -= channelStreamBoost
+				found = append(found, e.Video)
 			}
-			emit(e)
-		},
-	)
+		})
+
+		return found
+	}
+
+	var tab, page, held []media.Video
+	var wg sync.WaitGroup
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		held = channel.heldStreams(ctx)
+	}()
+	go func() {
+		defer wg.Done()
+		// Only streams on air are wanted from the tab.
+		hidden := map[media.Kind]bool{media.KindUpcoming: true, media.KindPastLive: true}
+		tab = collect("https://www.youtube.com/channel/"+id+"/streams", channelStreamsCount, channelLiveRanking, hidden)
+	}()
+	go func() {
+		defer wg.Done()
+		if channel.name != "" {
+			page = collect(resultsURL(channel.name, Filters{Type: TypeLive}), liveResultCount, liveRanking, nil)
+		}
+	}()
+	wg.Wait()
+
+	// The tab is the list of streams, and the others may know one it misses.
+	streams := tab
+	known := make(map[string]bool, len(tab))
+	for _, v := range tab {
+		known[v.ID] = true
+	}
+	for _, v := range slices.Concat(held, page) {
+		if v.ChannelID == id && !known[v.ID] {
+			known[v.ID] = true
+			streams = append(streams, v)
+		}
+	}
+
+	// The viewers come from the watch page of each stream. The counts of the
+	// lists are not reliable (a stream with 43,000 viewers showed 720), so they
+	// are dropped, and a stream whose page cannot be read goes last.
+	for i := range streams {
+		streams[i].ConcurrentViewers = 0
+	}
+	fetchWatchDetails(ctx, streams, loc, func(v media.Video) {
+		for i := range streams {
+			if streams[i].ID == v.ID {
+				streams[i] = v
+			}
+		}
+	})
+	slices.SortStableFunc(streams, func(a, b media.Video) int { return cmp.Compare(b.ConcurrentViewers, a.ConcurrentViewers) })
+
+	for i, v := range streams {
+		if _, duplicate := seen.LoadOrStore(v.ID, struct{}{}); duplicate {
+			continue
+		}
+		v.ChannelID = id
+		if v.Channel == "" {
+			v.Channel = channel.name
+		}
+		emit(Event{
+			Kind:  EventResult,
+			Video: v,
+			Count: int(uniqueCount.Add(1)),
+			Rank:  boostedRank(channelLiveRanking.at(i), v.ConcurrentViewers),
+		})
+	}
+
+	return queryResult{rows: len(streams)}
 }
 
 // playlistSearchURL is YouTube's results page filtered to playlists. The ytsearch

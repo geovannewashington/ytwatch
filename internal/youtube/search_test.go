@@ -321,9 +321,17 @@ func TestChannelMatchByNameNeedsALongEnoughName(t *testing.T) {
 }
 
 // runFakeSearch runs Search for "topic" with a fake yt-dlp and returns the rank
-// of every result.
+// of every result. No watch page can be read.
 func runFakeSearch(t *testing.T, fake string) map[string]int {
 	t.Helper()
+
+	return runFakeSearchWithPages(t, fake, nil)
+}
+
+// runFakeSearchWithPages is runFakeSearch with watch pages, by video ID.
+func runFakeSearchWithPages(t *testing.T, fake string, pages map[string][]byte) map[string]int {
+	t.Helper()
+	fakePages(t, pages)
 	binDir := t.TempDir()
 	fake = strings.ReplaceAll(fake, "LIVEPAGE", "'"+resultsURL("topic", Filters{Type: TypeLive})+"'")
 	if err := os.WriteFile(filepath.Join(binDir, "yt-dlp"), []byte(fake), 0o700); err != nil {
@@ -431,6 +439,62 @@ esac
 	}
 	if rank["streamother01"] <= rank["first000001"] {
 		t.Errorf("a stream of another channel keeps its normal place, ranks: %v", rank)
+	}
+}
+
+// livePage is a watch page of a stream with its viewers.
+func livePage(t *testing.T, id, viewers string) []byte {
+	t.Helper()
+	player := recordingPlayer(id)
+	details := player["videoDetails"].(map[string]any)
+	details["isLive"], details["isLiveContent"], details["lengthSeconds"] = true, true, "0"
+	details["channelId"] = "UCchannel1"
+
+	return watchPage(t, player, viewersData(true, viewers))
+}
+
+func TestChannelStreamsWithMoreViewersComeFirst(t *testing.T) {
+	// The counts of the lists are wrong on purpose (the small one claims the
+	// most), so the order must come from the watch pages. One stream is only on
+	// the live page of the query, one has no readable page.
+	rank := runFakeSearchWithPages(t, `#!/bin/sh
+case "$*" in
+  *--dump-single-json*) exit 1 ;;
+  *'search_query=A+Different+Name&sp='*)
+    printf '%s\n' '{"id":"streamsmall01","title":"Small","live_status":"is_live","channel_id":"UCchannel1","concurrent_view_count":900000}'
+    printf '%s\n' '{"id":"streamother01","title":"Other","live_status":"is_live","channel_id":"UCother","concurrent_view_count":900000}'
+    ;;
+  *LIVEPAGE*)
+    printf '%s\n' '{"id":"streamquery01","title":"Query","live_status":"is_live","channel_id":"UCchannel1","concurrent_view_count":5}'
+    ;;
+  *'/channel/UCchannel1/streams'*)
+    printf '%s\n' '{"id":"streamsmall01","title":"Small","live_status":"is_live"}'
+    printf '%s\n' '{"id":"streamnopage01","title":"No page","live_status":"is_live"}'
+    printf '%s\n' '{"id":"streambig001","title":"Big","live_status":"is_live"}'
+    ;;
+  *'results?search_query=topic')
+    printf '%s\n' '{"id":"UCchannel1","title":"A Different Name","url":"https://www.youtube.com/channel/UCchannel1"}'
+    ;;
+  *'ytsearch50:topic'*)
+    printf '%s\n' '{"id":"first000001","title":"First"}'
+    ;;
+esac
+`, map[string][]byte{
+		"streambig001":  livePage(t, "streambig001", "43000"),
+		"streamquery01": livePage(t, "streamquery01", "5000"),
+		"streamsmall01": livePage(t, "streamsmall01", "800"),
+	})
+	order := []string{"streambig001", "streamquery01", "streamsmall01", "streamnopage01"}
+	for i := 1; i < len(order); i++ {
+		if rank[order[i-1]] >= rank[order[i]] {
+			t.Errorf("%s should come before %s, ranks: %v", order[i-1], order[i], rank)
+		}
+	}
+	if rank["streamnopage01"] >= rank["first000001"] {
+		t.Errorf("every stream of the channel goes above the other results, ranks: %v", rank)
+	}
+	if _, found := rank["streamother01"]; found {
+		t.Error("a stream of another channel is not one of the channel's")
 	}
 }
 

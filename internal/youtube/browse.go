@@ -35,7 +35,7 @@ func BrowseFrom(ctx context.Context, url string, start int, loc locale.Locale, e
 		count *atomic.Int64,
 		emit func(Event),
 	) queryResult {
-		return runQueryFrom(ctx, url, start, start+BrowsePageSize-1, loc, mainRanking, false, nil, nil, seen, count, emit)
+		return runQueryFrom(ctx, url, start, start+BrowsePageSize-1, loc, mainRanking, nil, nil, seen, count, emit)
 	})
 }
 
@@ -105,7 +105,7 @@ func BrowseChannelFrom(ctx context.Context, base string, tab, start int, name st
 				emitCourses(<-courses, seen, count, emit)
 			}
 		} else {
-			result = runQueryFrom(ctx, source, start, end, loc, mainRanking, false, nil, nil, seen, count, emit)
+			result = runQueryFrom(ctx, source, start, end, loc, mainRanking, nil, nil, seen, count, emit)
 		}
 		// A channel without Shorts has no Shorts tab, and yt-dlp says so as an
 		// error. It is an empty tab.
