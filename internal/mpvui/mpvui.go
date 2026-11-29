@@ -42,6 +42,8 @@ type Input struct {
 	StoryboardSpec string
 	// LiveStart is when a live stream began, or zero. The pictures of a live
 	// stream are found by the time from its start, so without it there are none.
+	// It is the start time of the watch page, and the pictures count from a little
+	// before it (see storyboard.LiveOriginShift).
 	LiveStart time.Time
 }
 
@@ -54,7 +56,7 @@ type boardData struct {
 	Count    int    `json:"count"`
 	Dir      string `json:"dir"`
 	// Live and Start are for a live stream, whose pictures have no count and are
-	// found by the seconds since Start (Unix time).
+	// found by the seconds since Start (Unix time), where they begin to count.
 	Live  bool    `json:"live,omitempty"`
 	Start float64 `json:"start,omitempty"`
 }
@@ -81,6 +83,7 @@ func Prepare(ctx context.Context, dir string, in Input) (args []string, done <-c
 
 	var spec storyboard.Spec
 	var level int
+	var origin time.Time // where the pictures of a live stream start to count
 	if parsed, err := storyboard.Parse(in.StoryboardSpec); err == nil {
 		if index, chosen, ok := parsed.Choose(in.Duration); ok && (!chosen.Live || !in.LiveStart.IsZero()) {
 			spec, level = parsed, index
@@ -90,7 +93,8 @@ func Prepare(ctx context.Context, dir string, in Input) (args []string, done <-c
 				Interval: chosen.Interval, Count: chosen.Count, Dir: dir,
 			}
 			if chosen.Live {
-				data.Storyboard.Live, data.Storyboard.Start = true, float64(in.LiveStart.Unix())
+				origin = in.LiveStart.Add(-storyboard.LiveOriginShift)
+				data.Storyboard.Live, data.Storyboard.Start = true, float64(origin.Unix())
 			}
 		}
 	}
@@ -113,7 +117,7 @@ func Prepare(ctx context.Context, dir string, in Input) (args []string, done <-c
 		go func() {
 			defer close(finished)
 			if data.Storyboard.Live {
-				storyboard.FollowLive(ctx, spec, level, dir, in.LiveStart)
+				storyboard.FollowLive(ctx, spec, level, dir, origin)
 			} else {
 				storyboard.Download(ctx, spec, level, dir)
 			}

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/geovannewashington/ytwatch/internal/storyboard"
 )
 
 func privateDir(t *testing.T) string {
@@ -232,8 +234,9 @@ func TestPrepareDescribesALiveStreamAndFollowsItOnlyWithItsStartTime(t *testing.
 	var got fileData
 	raw, _ := os.ReadFile(filepath.Join(dir, "ytwatch-ui.json"))
 	_ = json.Unmarshal(raw, &got)
-	// A live frame keeps its own size, and there is no count.
-	if b := got.Storyboard; b == nil || !b.Live || b.Start != 1_700_000_000 || b.Width != 159 || b.Height != 90 ||
+	// The pictures count from a little before the start of the stream. A live
+	// frame keeps its own size, and there is no count.
+	if b := got.Storyboard; b == nil || !b.Live || b.Start != 1_700_000_000-float64(storyboard.LiveOriginShift/time.Second) || b.Width != 159 || b.Height != 90 ||
 		b.Cols != 3 || b.Rows != 3 || b.Interval != 5000 || b.Count != 0 {
 		t.Errorf("storyboard = %+v", got.Storyboard)
 	}
@@ -387,7 +390,7 @@ func TestTheScriptFindsTheLivePictureByTheTimeBehindTheLiveEdge(t *testing.T) {
 		return -1
 	}
 
-	// The right end of the bar is the end of what mpv has, a few seconds behind
+	// The right end of the bar is the end of what mpv has, about 5 seconds behind
 	// the clock. The left end is 60 seconds, 12 frames, before it.
 	right := hover(1270)
 	if right < frame-2 || right > frame {

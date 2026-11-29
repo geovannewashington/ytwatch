@@ -58,6 +58,14 @@ const (
 	// 3 by 3 frames covered 45 seconds, so a frame is 5 seconds.
 	LiveInterval = 5000
 
+	// LiveOriginShift is how long before the start time of a stream, from its
+	// watch page, the pictures begin to count. A picture is the one of a segment of
+	// the stream, and the number of the picture is the number of the segment, which
+	// counts from before the broadcast starts. It is not on the watch page, so this
+	// is measured: 8.6, 10.3, 15 and 19.9 seconds on four streams, which is
+	// between one and four pictures. The middle of it is used.
+	LiveOriginShift = 12 * time.Second
+
 	// maxLiveSheet bounds the sheet number of a live stream: about a year of
 	// stream. The number counts from the start of the stream.
 	maxLiveSheet = 700_000

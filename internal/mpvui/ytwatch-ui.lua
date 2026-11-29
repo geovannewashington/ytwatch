@@ -92,7 +92,14 @@ local state = {
     hover_bar = false, speed = 1,
 }
 local SPEEDS = { 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2 }
-local LIVE_LAG = 3 -- seconds that the end of a live stream in mpv is behind the clock
+-- The end of what mpv has of a live stream is not the live edge. The playlist of
+-- the stream ends 4 to 7 seconds behind the clock (it grows by segments of 5
+-- seconds, a little after they are over), and mpv takes it again every 5 seconds,
+-- so its duration grows by steps. The time of day of the end is taken when the
+-- duration last grew. The pictures, on the other hand, are up to date.
+local EDGE_LAG = 6
+local clock_offset = os.time() + 0.5 - mp.get_time() -- mpv's clock to the time of day, to a second
+local edge_time = nil -- the time of day of the end of what mpv has
 local overlay = mp.create_osd_overlay("ass-events")
 local THUMB_ID = 42
 local thumb_shown = false
@@ -381,10 +388,12 @@ local function thumb_command(t, x, y)
     if not board or state.duration <= 0 then return nil end
     local index
     if board.live then
-        -- The end of what mpv has is the live edge, a few seconds behind the
-        -- clock, so t is that many seconds before it. The pictures are counted
-        -- from the start of the stream.
-        local at = os.time() - board.start - LIVE_LAG - math.max(state.duration - t, 0)
+        -- t is that many seconds before the end of what mpv has, and the time of day
+        -- of that end is known (see EDGE_LAG). The pictures are counted from the
+        -- start of the stream. A picture that is not there yet, which is the case in
+        -- the last minute or so of the stream, is not shown: the one before it would
+        -- stand for all of that time.
+        local at = (edge_time or (os.time() - EDGE_LAG)) - board.start - math.max(state.duration - t, 0)
         if at < 0 then return nil end
         index = math.floor(at * 1000 / board.interval)
     elseif board.interval > 0 then
@@ -403,18 +412,6 @@ local function thumb_command(t, x, y)
     local stride = board.cols * board.fw * 4
 
     local path = utils.join_path(board.dir, string.format("sheet-%d.bgra", sheet))
-    if board.live and not utils.file_info(path) then
-        -- The pictures of a live stream are a little behind it: near the live edge
-        -- the last picture there is stands for the rest.
-        for older = sheet - 1, math.max(sheet - 2, 0), -1 do
-            local candidate = utils.join_path(board.dir, string.format("sheet-%d.bgra", older))
-            if utils.file_info(candidate) then
-                path, k = candidate, per_sheet - 1
-                row, col = math.floor(k / board.cols), k % board.cols
-                break
-            end
-        end
-    end
     if not utils.file_info(path) then return nil end
 
     local offset = row * board.fh * stride + col * board.fw * 4
@@ -825,7 +822,14 @@ end)
 -- Videos in a queue have no data of their own, and show the title mpv knows.
 mp.observe_property("media-title", "string", function(_, v) media_title = type(v) == "string" and v or nil end)
 mp.observe_property("time-pos", "number", function(_, v) state.pos = v or 0 end)
-mp.observe_property("duration", "number", function(_, v) state.duration = (v and v > 0) and v or number(data.duration, 0) end)
+mp.observe_property("duration", "number", function(_, v)
+    local before = state.duration
+    state.duration = (v and v > 0) and v or number(data.duration, 0)
+    -- A growth of less than a second is only the rounding of the same playlist.
+    if state.duration > before + 1 or (edge_time == nil and state.duration > 0) then
+        edge_time = clock_offset + mp.get_time() - EDGE_LAG
+    end
+end)
 mp.observe_property("pause", "bool", function(_, v) state.paused = v and true or false; wake() end)
 mp.observe_property("volume", "number", function(_, v) state.volume = v or 100 end)
 mp.observe_property("speed", "number", function(_, v) state.speed = (type(v) == "number" and v > 0) and v or 1 end)
