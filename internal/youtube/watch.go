@@ -61,6 +61,10 @@ type playerResponse struct {
 		Renderer struct {
 			Spec string `json:"spec"`
 		} `json:"playerStoryboardSpecRenderer"`
+		// A live stream has this one instead.
+		Live struct {
+			Spec string `json:"spec"`
+		} `json:"playerLiveStoryboardSpecRenderer"`
 	} `json:"storyboards"`
 
 	// The size of the video tells a Short (tall) from other videos.
@@ -309,6 +313,9 @@ func parseWatchPage(page []byte, id string) (media.Video, error) {
 	video.ChannelVerified, video.ChannelArtist = data.channelBadges()
 	video.Heatmap = data.heatmap()
 	video.StoryboardSpec = player.Storyboards.Renderer.Spec
+	if video.StoryboardSpec == "" {
+		video.StoryboardSpec = player.Storyboards.Live.Spec
+	}
 
 	published := player.Microformat.Renderer.PublishDate
 	if when, err := time.Parse(time.RFC3339, published); err == nil {

@@ -64,9 +64,16 @@ if type(data.storyboard) == "table" then
     local fw, fh = number(b.width, 0), number(b.height, 0)
     local cols, rows = number(b.cols, 0), number(b.rows, 0)
     local interval, count = number(b.interval, 0), number(b.count, 0)
-    if fw >= 8 and fh >= 8 and fw <= 640 and fh <= 640 and cols >= 1 and rows >= 1 and count >= 1
+    -- A live stream has no count: its pictures are found by the seconds since
+    -- the start of the stream, which is a time of day (Unix time).
+    local live, start = b.live == true, number(b.start, 0)
+    if fw >= 8 and fh >= 8 and fw <= 640 and fh <= 640 and cols >= 1 and rows >= 1
+        and (count >= 1 or (live and start > 0))
         and (interval > 0 or number(data.duration, 0) > 0) and type(b.dir) == "string" and b.dir ~= "" then
-        board = { fw = fw, fh = fh, cols = cols, rows = rows, interval = interval, count = count, dir = b.dir }
+        board = {
+            fw = fw, fh = fh, cols = cols, rows = rows, interval = interval, count = count, dir = b.dir,
+            live = live, start = start,
+        }
     end
 end
 
@@ -85,6 +92,7 @@ local state = {
     hover_bar = false, speed = 1,
 }
 local SPEEDS = { 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2 }
+local LIVE_LAG = 3 -- seconds that the end of a live stream in mpv is behind the clock
 local overlay = mp.create_osd_overlay("ass-events")
 local THUMB_ID = 42
 local thumb_shown = false
@@ -372,12 +380,21 @@ end
 local function thumb_command(t, x, y)
     if not board or state.duration <= 0 then return nil end
     local index
-    if board.interval > 0 then
+    if board.live then
+        -- The end of what mpv has is the live edge, a few seconds behind the
+        -- clock, so t is that many seconds before it. The pictures are counted
+        -- from the start of the stream.
+        local at = os.time() - board.start - LIVE_LAG - math.max(state.duration - t, 0)
+        if at < 0 then return nil end
+        index = math.floor(at * 1000 / board.interval)
+    elseif board.interval > 0 then
         index = math.floor(t * 1000 / board.interval)
     else
         index = math.floor(t / state.duration * board.count)
     end
-    index = clamp(index, 0, board.count - 1)
+    if not board.live then
+        index = clamp(index, 0, board.count - 1)
+    end
 
     local per_sheet = board.cols * board.rows
     local sheet = math.floor(index / per_sheet)
@@ -386,6 +403,18 @@ local function thumb_command(t, x, y)
     local stride = board.cols * board.fw * 4
 
     local path = utils.join_path(board.dir, string.format("sheet-%d.bgra", sheet))
+    if board.live and not utils.file_info(path) then
+        -- The pictures of a live stream are a little behind it: near the live edge
+        -- the last picture there is stands for the rest.
+        for older = sheet - 1, math.max(sheet - 2, 0), -1 do
+            local candidate = utils.join_path(board.dir, string.format("sheet-%d.bgra", older))
+            if utils.file_info(candidate) then
+                path, k = candidate, per_sheet - 1
+                row, col = math.floor(k / board.cols), k % board.cols
+                break
+            end
+        end
+    end
     if not utils.file_info(path) then return nil end
 
     local offset = row * board.fh * stride + col * board.fw * 4

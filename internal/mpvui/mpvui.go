@@ -40,6 +40,9 @@ type Input struct {
 	Heatmap []float64
 	// StoryboardSpec is the description of the pictures from the watch page.
 	StoryboardSpec string
+	// LiveStart is when a live stream began, or zero. The pictures of a live
+	// stream are found by the time from its start, so without it there are none.
+	LiveStart time.Time
 }
 
 type boardData struct {
@@ -50,6 +53,10 @@ type boardData struct {
 	Interval int    `json:"interval"`
 	Count    int    `json:"count"`
 	Dir      string `json:"dir"`
+	// Live and Start are for a live stream, whose pictures have no count and are
+	// found by the seconds since Start (Unix time).
+	Live  bool    `json:"live,omitempty"`
+	Start float64 `json:"start,omitempty"`
 }
 
 type fileData struct {
@@ -75,12 +82,15 @@ func Prepare(ctx context.Context, dir string, in Input) (args []string, done <-c
 	var spec storyboard.Spec
 	var level int
 	if parsed, err := storyboard.Parse(in.StoryboardSpec); err == nil {
-		if index, chosen, ok := parsed.Choose(in.Duration); ok {
+		if index, chosen, ok := parsed.Choose(in.Duration); ok && (!chosen.Live || !in.LiveStart.IsZero()) {
 			spec, level = parsed, index
 			width, height := storyboard.FrameSize(chosen)
 			data.Storyboard = &boardData{
 				Width: width, Height: height, Cols: chosen.Cols, Rows: chosen.Rows,
 				Interval: chosen.Interval, Count: chosen.Count, Dir: dir,
+			}
+			if chosen.Live {
+				data.Storyboard.Live, data.Storyboard.Start = true, float64(in.LiveStart.Unix())
 			}
 		}
 	}
@@ -102,7 +112,11 @@ func Prepare(ctx context.Context, dir string, in Input) (args []string, done <-c
 	if data.Storyboard != nil {
 		go func() {
 			defer close(finished)
-			storyboard.Download(ctx, spec, level, dir)
+			if data.Storyboard.Live {
+				storyboard.FollowLive(ctx, spec, level, dir, in.LiveStart)
+			} else {
+				storyboard.Download(ctx, spec, level, dir)
+			}
 		}()
 	} else {
 		close(finished)

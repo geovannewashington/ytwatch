@@ -216,11 +216,18 @@ func uiInput(videos []media.Video) mpvui.Input {
 
 	v := videos[0]
 
+	// The pictures of a live stream are found by the time from its start.
+	var liveStart time.Time
+	if v.IsCurrentlyLive() && v.ReleaseTimestamp > 0 {
+		liveStart = time.Unix(int64(v.ReleaseTimestamp), 0)
+	}
+
 	return mpvui.Input{
 		Title:          v.Title,
 		Duration:       time.Duration(v.Duration * float64(time.Second)),
 		Heatmap:        v.Heatmap,
 		StoryboardSpec: v.StoryboardSpec,
+		LiveStart:      liveStart,
 	}
 }
 

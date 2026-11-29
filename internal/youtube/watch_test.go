@@ -423,6 +423,20 @@ func TestParseWatchPageReadsTheMostReplayedGraph(t *testing.T) {
 	}
 }
 
+func TestParseWatchPageReadsTheStoryboardSpecOfALiveStream(t *testing.T) {
+	const live = "https://i.ytimg.com/sb/abc/storyboard_live_90_3x3_b1/M$M.jpg?rs=x#159#90#3#3"
+
+	player := recordingPlayer("abcdefghijk")
+	details := player["videoDetails"].(map[string]any)
+	details["isLive"], details["isLiveContent"], details["lengthSeconds"] = true, true, "0"
+	player["storyboards"] = map[string]any{"playerLiveStoryboardSpecRenderer": map[string]any{"spec": live}}
+
+	video, err := parseWatchPage(watchPage(t, player, nil), "abcdefghijk")
+	if err != nil || video.StoryboardSpec != live {
+		t.Errorf("spec = %q, err = %v", video.StoryboardSpec, err)
+	}
+}
+
 func TestParseWatchPageReadsTheStoryboardSpec(t *testing.T) {
 	player := recordingPlayer("abcdefghijk")
 	player["storyboards"] = map[string]any{"playerStoryboardSpecRenderer": map[string]any{"spec": "https://i.ytimg.com/sb/abc/storyboard3_L$L/$N.jpg?sqp=x|48#27#100#10#10#0#default#rs$A"}}

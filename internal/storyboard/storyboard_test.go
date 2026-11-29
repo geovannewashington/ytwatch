@@ -393,3 +393,175 @@ func TestDownloadNeverAsksForAnAddressOutsideYouTube(t *testing.T) {
 		t.Errorf("done = %d", done)
 	}
 }
+
+// liveSpec is the spec of a real live stream (the signature is shortened).
+const liveSpec = "https://i.ytimg.com/sb/sa_p_JplCXg/storyboard_live_90_3x3_b1/M$M.jpg?rs=AOn4CLA6#159#90#3#3"
+
+func TestParseReadsTheSpecOfALiveStream(t *testing.T) {
+	spec, err := Parse(liveSpec)
+	if err != nil || len(spec.Levels) != 1 {
+		t.Fatalf("levels = %d, err = %v", len(spec.Levels), err)
+	}
+
+	want := Level{Width: 159, Height: 90, Cols: 3, Rows: 3, Interval: LiveInterval, Live: true}
+	if spec.Levels[0] != want {
+		t.Errorf("level = %+v, want %+v", spec.Levels[0], want)
+	}
+
+	// A live level has no count, but the interval makes it usable without the
+	// length of the video, which a stream does not have.
+	if _, level, ok := spec.Choose(0); !ok || level != want {
+		t.Errorf("Choose = %+v, %v", level, ok)
+	}
+
+	for _, bad := range []string{
+		"https://i.ytimg.com/sb/x/M.jpg?rs=a#159#90#3#3",     // no $M
+		"https://i.ytimg.com/sb/x/M$M.jpg?rs=a#159#90#3",     // a number is missing
+		"https://i.ytimg.com/sb/x/M$M.jpg?rs=a#159#90#3#x",   // not a number
+		"https://i.ytimg.com/sb/x/M$M.jpg?rs=a#159#90#0#3",   // no columns
+		"https://i.ytimg.com/sb/x/M$M.jpg?rs=a#9000#90#3#3",  // a huge frame
+		"https://i.ytimg.com/sb/x/M$M.jpg?rs=a#159#90#99#99", // a huge sheet
+		"https://i.ytimg.com/sb/x/M$M.jpg?rs=a",
+	} {
+		if _, err := Parse(bad); err == nil {
+			t.Errorf("Parse(%q) should fail", bad)
+		}
+	}
+}
+
+func TestLiveSheetURLCountsFromTheStartAndStaysOnYouTube(t *testing.T) {
+	spec, err := Parse(liveSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := spec.SheetURL(0, 88)
+	if want := "https://i.ytimg.com/sb/sa_p_JplCXg/storyboard_live_90_3x3_b1/M88.jpg?rs=AOn4CLA6"; err != nil || got != want {
+		t.Errorf("SheetURL = %q, %v, want %q", got, err, want)
+	}
+	for _, sheet := range []int{-1, maxLiveSheet + 1} {
+		if _, err := spec.SheetURL(0, sheet); err == nil {
+			t.Errorf("sheet %d should not exist", sheet)
+		}
+	}
+	if _, err := spec.SheetURL(1, 0); err == nil {
+		t.Error("a live stream has one level")
+	}
+
+	outside, err := Parse("https://evil.example/sb/x/M$M.jpg?rs=a#159#90#3#3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := outside.SheetURL(0, 0); err == nil {
+		t.Error("an address outside YouTube must be refused")
+	}
+}
+
+func TestLiveSheetIsFoundByTheTimeFromTheStart(t *testing.T) {
+	level := Level{Width: 159, Height: 90, Cols: 3, Rows: 3, Interval: LiveInterval, Live: true}
+	// 9 frames of 5 seconds: 45 seconds a sheet.
+	for elapsed, want := range map[time.Duration]int{
+		-time.Second: 0, 0: 0, 44 * time.Second: 0, 45 * time.Second: 1, 4057 * time.Second: 90,
+	} {
+		if got := LiveSheet(elapsed, level); got != want {
+			t.Errorf("LiveSheet(%v) = %d, want %d", elapsed, got, want)
+		}
+	}
+}
+
+func TestRawOfALiveSheetKeepsAllRowsAndTheNativeSize(t *testing.T) {
+	level := Level{Width: 16, Height: 16, Cols: 3, Rows: 3, Interval: LiveInterval, Live: true}
+	if w, h := FrameSize(level); w != 16 || h != 16 {
+		t.Errorf("a live frame is not made bigger: %dx%d", w, h)
+	}
+
+	// Only two frames have a picture yet, and the rest of the sheet is black.
+	colors := []color.RGBA{{255, 0, 0, 255}, {0, 255, 0, 255}}
+	raw, err := Raw(level, sheetImage(t, level, 3, colors), 4000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := 3 * 16 * 3 * 16 * 4; len(raw) != want {
+		t.Errorf("len = %d, want %d: a live sheet is always whole", len(raw), want)
+	}
+	if px := raw[2]; !near(px, 255) { // the first pixel is red, as BGRA
+		t.Errorf("first pixel R = %d", px)
+	}
+}
+
+func TestFollowLiveFetchesTheRecentSheetsThenTheNewOnesAndDeletesTheOld(t *testing.T) {
+	spec, err := Parse("https://i.ytimg.com/sb/x/M$M.jpg?rs=a#16#16#2#2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	level := spec.Levels[0] // 4 frames of 5 seconds: 20 seconds a sheet
+
+	var (
+		now     atomic.Int64 // seconds since the start of the stream
+		missing atomic.Bool
+	)
+	now.Store(1000) // sheet 50 is the newest
+	oldClock, oldPoll := clock, livePoll
+	t.Cleanup(func() { clock, livePoll = oldClock, oldPoll })
+	start := time.Unix(1_000_000, 0)
+	clock = func() time.Time { return start.Add(time.Duration(now.Load()) * time.Second) }
+	livePoll = time.Millisecond
+
+	sheet := sheetImage(t, level, 2, []color.RGBA{{255, 0, 0, 255}})
+	fakeFetch(t, func(_ context.Context, address string) ([]byte, error) {
+		if missing.Load() && strings.Contains(address, "/M56.jpg") {
+			return nil, errors.New("not there yet")
+		}
+		return sheet, nil
+	})
+
+	dir := t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		FollowLive(ctx, spec, 0, dir, start)
+		close(done)
+	}()
+
+	waitFor := func(what string, ok func() bool) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for !ok() {
+			if time.Now().After(deadline) {
+				t.Fatalf("timeout: %s", what)
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+	exists := func(n int) bool {
+		_, err := os.Stat(filepath.Join(dir, SheetName(n)))
+		return err == nil
+	}
+
+	// At the start: all the sheets there are (0 to 50), as far as liveKeep goes.
+	waitFor("the first sheets", func() bool { return exists(0) && exists(50) })
+
+	// The stream goes on, and a new sheet is not there yet at first.
+	missing.Store(true)
+	now.Store(1120) // sheet 56 is the newest now
+	waitFor("the new sheets", func() bool { return exists(55) })
+	if exists(56) {
+		t.Error("a sheet that cannot be fetched must not be written")
+	}
+	missing.Store(false)
+	waitFor("the sheet that came late", func() bool { return exists(56) })
+
+	// Sheets older than liveKeep are deleted, to keep the folder small.
+	now.Store(20 * (liveKeep + 20)) // sheet liveKeep+20 is the newest
+	waitFor("old sheets to go", func() bool { return !exists(0) && !exists(20) && exists(21) && exists(liveKeep+20) })
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("FollowLive must stop when the context ends")
+	}
+	if parts, _ := filepath.Glob(filepath.Join(dir, "*.part")); len(parts) != 0 {
+		t.Errorf("no half-written file may stay: %v", parts)
+	}
+}

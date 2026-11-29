@@ -304,3 +304,23 @@ func TestUIInputOfOneVideoAndOfAQueue(t *testing.T) {
 		t.Errorf("a queue has no data of its own: %+v", got)
 	}
 }
+
+func TestUIInputGivesTheStartOfALiveStreamOnly(t *testing.T) {
+	began := time.Date(2026, 11, 29, 17, 30, 11, 0, time.UTC)
+	live := media.Video{ID: "a", LiveStatus: "is_live", IsLive: true, ReleaseTimestamp: float64(began.Unix())}
+
+	if got := uiInput([]media.Video{live}); !got.LiveStart.Equal(began) {
+		t.Errorf("live stream: LiveStart = %v, want %v", got.LiveStart, began)
+	}
+
+	// A recording that was a stream, an upcoming one and one with no start have no live start.
+	past := live
+	past.LiveStatus, past.IsLive = "was_live", false
+	unknown := live
+	unknown.ReleaseTimestamp = 0
+	for name, v := range map[string]media.Video{"past": past, "unknown": unknown} {
+		if got := uiInput([]media.Video{v}); !got.LiveStart.IsZero() {
+			t.Errorf("%s: LiveStart = %v, want none", name, got.LiveStart)
+		}
+	}
+}

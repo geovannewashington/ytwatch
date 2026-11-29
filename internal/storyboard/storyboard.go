@@ -52,6 +52,30 @@ const (
 	maxFrameSide   = 640
 	maxFrameCount  = 20000
 	maxCellsPerRow = 20
+
+	// LiveInterval is the milliseconds of a live stream between two frames. The
+	// live spec does not say it. On every stream that was measured, a sheet of
+	// 3 by 3 frames covered 45 seconds, so a frame is 5 seconds.
+	LiveInterval = 5000
+
+	// maxLiveSheet bounds the sheet number of a live stream: about a year of
+	// stream. The number counts from the start of the stream.
+	maxLiveSheet = 700_000
+
+	// liveKeep is how many sheets of a live stream stay in the folder. They are
+	// raw pixels in a folder that is often in memory, so about the size of
+	// MaxRawBytes, and older ones go. It is 75 minutes of the stream. A stream can
+	// be rewound as far as its DVR window (an hour or more), and what is older
+	// than the sheets has no picture.
+	liveKeep = 100
+
+	// liveRefresh is how many of the newest sheets are fetched again on every
+	// round, because they are not whole yet: frames are added as the stream goes.
+	liveRefresh = 2
+
+	// liveTries is how many rounds a sheet that is not new any more is asked
+	// for again when it cannot be fetched.
+	liveTries = 3
 )
 
 // Level is one size of frame the page describes.
@@ -62,6 +86,10 @@ type Level struct {
 	Interval      int    // milliseconds of video between two frames; 0: spread over the video
 	Name          string // the name of the sheet file, with $M for its number
 	Sigh          string // the signature that goes with the address
+
+	// Live marks the level of a live stream. It has no count: sheets are added
+	// as the stream goes, and each one is found by its number from the start.
+	Live bool
 }
 
 // Frames is the number of frames in one full sheet.
@@ -70,6 +98,25 @@ func (l Level) Frames() int { return l.Cols * l.Rows }
 // Sheets is the number of sheets of the level.
 func (l Level) Sheets() int { return (l.Count + l.Frames() - 1) / l.Frames() }
 
+// hasSheet reports whether sheet can be a sheet of the level.
+func (l Level) hasSheet(sheet int) bool {
+	if l.Live {
+		return sheet >= 0 && sheet <= maxLiveSheet
+	}
+
+	return sheet >= 0 && sheet < l.Sheets()
+}
+
+// LiveSheet is the sheet of a live stream that holds the frame at elapsed from
+// its start.
+func LiveSheet(elapsed time.Duration, l Level) int {
+	if elapsed <= 0 || l.Frames() == 0 {
+		return 0
+	}
+
+	return int(elapsed / (time.Duration(l.Interval) * time.Millisecond * time.Duration(l.Frames())))
+}
+
 // RawBytes is the size of all the frames of the level as raw pixels.
 func (l Level) RawBytes() int { return l.Count * l.Width * l.Height * 4 }
 
@@ -77,14 +124,21 @@ func (l Level) RawBytes() int { return l.Count * l.Width * l.Height * 4 }
 type Spec struct {
 	base   string
 	Levels []Level
+	live   bool
 }
 
 // Parse reads the spec string of the watch page: an address with $L and $N in
 // it, then one description for each level, separated by "|". A level is
 // width#height#count#columns#rows#interval#name#signature.
+//
+// A live stream has another spec: an address with $M in it, then
+// width#height#columns#rows, and only one size.
 func Parse(spec string) (Spec, error) {
 	if spec == "" || len(spec) > maxSpec {
 		return Spec{}, errors.New("no storyboard")
+	}
+	if !strings.Contains(spec, "|") {
+		return parseLive(spec)
 	}
 
 	parts := strings.Split(spec, "|")
@@ -127,11 +181,44 @@ func Parse(spec string) (Spec, error) {
 	return result, nil
 }
 
+// parseLive reads the spec of a live stream.
+func parseLive(spec string) (Spec, error) {
+	base, rest, found := strings.Cut(spec, "#")
+	if !found || !strings.Contains(base, "$M") {
+		return Spec{}, errors.New("unexpected storyboard")
+	}
+
+	fields := strings.Split(rest, "#")
+	if len(fields) < 4 {
+		return Spec{}, errors.New("unexpected storyboard")
+	}
+
+	numbers := make([]int, 4)
+	for i := range numbers {
+		n, err := strconv.Atoi(fields[i])
+		if err != nil || n < 0 {
+			return Spec{}, errors.New("unexpected storyboard")
+		}
+		numbers[i] = n
+	}
+
+	level := Level{Width: numbers[0], Height: numbers[1], Cols: numbers[2], Rows: numbers[3], Interval: LiveInterval, Live: true}
+	if !sane(level) {
+		return Spec{}, errors.New("unusable storyboard")
+	}
+
+	return Spec{base: base, Levels: []Level{level}, live: true}, nil
+}
+
 func sane(l Level) bool {
-	return l.Width > 0 && l.Width <= maxFrameSide && l.Height > 0 && l.Height <= maxFrameSide &&
-		l.Count > 0 && l.Count <= maxFrameCount &&
+	frames := l.Width > 0 && l.Width <= maxFrameSide && l.Height > 0 && l.Height <= maxFrameSide &&
 		l.Cols > 0 && l.Cols <= maxCellsPerRow && l.Rows > 0 && l.Rows <= maxCellsPerRow &&
-		l.Cols*l.Width <= maxSheetSide && l.Rows*l.Height <= maxSheetSide &&
+		l.Cols*l.Width <= maxSheetSide && l.Rows*l.Height <= maxSheetSide
+	if l.Live {
+		return frames
+	}
+
+	return frames && l.Count > 0 && l.Count <= maxFrameCount &&
 		l.Name != "" && len(l.Name) < 64 && l.Sheets() <= maxSheets
 }
 
@@ -176,8 +263,18 @@ func (s Spec) SheetURL(index, sheet int) (string, error) {
 	}
 
 	level := s.Levels[index]
-	if sheet < 0 || sheet >= level.Sheets() {
+	if !level.hasSheet(sheet) {
 		return "", errors.New("no such sheet")
+	}
+
+	if s.live {
+		// The signature is part of the address already.
+		address := strings.ReplaceAll(s.base, "$M", strconv.Itoa(sheet))
+		if !AddressAllowed(address) {
+			return "", errors.New("storyboard address not allowed")
+		}
+
+		return address, nil
 	}
 
 	name := strings.ReplaceAll(level.Name, "$M", strconv.Itoa(sheet))
@@ -227,7 +324,7 @@ func SheetName(sheet int) string { return fmt.Sprintf("sheet-%d.bgra", sheet) }
 // pixels, so that a frame is found by its place. A sheet that is smaller than
 // it should be (the last one has fewer rows) or bigger is cut or left black.
 func Raw(level Level, sheetImage []byte, sheet int) ([]byte, error) {
-	if !sane(level) || sheet < 0 || sheet >= level.Sheets() {
+	if !sane(level) || !level.hasSheet(sheet) {
 		return nil, errors.New("no such sheet")
 	}
 
@@ -246,8 +343,10 @@ func Raw(level Level, sheetImage []byte, sheet int) ([]byte, error) {
 		return nil, err
 	}
 
+	// The last sheet of a video has fewer rows. A live sheet has all of them,
+	// with empty frames where the stream has not got to.
 	rows := level.Rows
-	if left := level.Count - sheet*level.Frames(); left < level.Frames() {
+	if left := level.Count - sheet*level.Frames(); !level.Live && left < level.Frames() {
 		rows = (left + level.Cols - 1) / level.Cols
 	}
 
@@ -285,9 +384,11 @@ func Raw(level Level, sheetImage []byte, sheet int) ([]byte, error) {
 
 // FrameSize is the size of a frame as it is drawn: a small frame is made
 // bigger, to WantedWidth or else to a smaller step, as long as the pixels still
-// fit in MaxRawBytes. A frame that is big enough is not changed.
+// fit in MaxRawBytes. A frame that is big enough is not changed, nor is one of
+// a live stream.
 func FrameSize(l Level) (width, height int) {
-	if l.Width <= 0 || l.Height <= 0 || l.Width >= WantedWidth*4/5 {
+	// The sheets of a live stream are many and grow, so their frames stay small.
+	if l.Live || l.Width <= 0 || l.Height <= 0 || l.Width >= WantedWidth*4/5 {
 		return l.Width, l.Height
 	}
 
@@ -412,4 +513,102 @@ func writeSheet(ctx context.Context, spec Spec, index int, level Level, sheet in
 	}
 
 	return os.Rename(temporary, path) == nil
+}
+
+// clock is the time of the follower of a live stream. It is a variable so that
+// tests do not wait.
+var clock = time.Now
+
+// livePoll is the time between two rounds of the follower of a live stream.
+var livePoll = 15 * time.Second
+
+// FollowLive keeps the sheets of a live stream in dir, as raw files named
+// SheetName, until ctx ends. start is when the stream began, which tells which
+// sheet is the newest. It first takes the last liveKeep sheets, which is as far
+// back as the stream can be rewound with a picture, and then goes on taking the
+// new ones. The newest sheets are taken again each time, because frames are added
+// to them. A sheet that is not found, as the stream is ahead of its pictures for
+// a while, is asked for again, but not forever. Sheets that are older than
+// liveKeep are deleted.
+func FollowLive(ctx context.Context, spec Spec, index int, dir string, start time.Time) {
+	if !spec.live || index < 0 || index >= len(spec.Levels) {
+		return
+	}
+
+	level := spec.Levels[index]
+	oldest := max(LiveSheet(clock().Sub(start), level)-liveKeep+1, 0) // the oldest sheet that may be in dir
+	whole := map[int]bool{}
+	tries := map[int]int{}
+
+	for {
+		newest := LiveSheet(clock().Sub(start), level)
+
+		var wanted []int
+		for sheet := max(newest-liveKeep+1, 0); sheet <= newest; sheet++ {
+			if !whole[sheet] {
+				wanted = append(wanted, sheet)
+			}
+		}
+
+		for sheet, ok := range fetchSheets(ctx, spec, index, level, wanted, dir) {
+			if sheet > newest-liveRefresh {
+				continue // not whole yet: asked for again next time
+			}
+			if tries[sheet]++; ok || tries[sheet] >= liveTries {
+				whole[sheet] = true
+			}
+		}
+
+		for ; oldest <= newest-liveKeep; oldest++ {
+			_ = os.Remove(filepath.Join(dir, SheetName(oldest)))
+			delete(whole, oldest)
+			delete(tries, oldest)
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(livePoll):
+		}
+	}
+}
+
+// fetchSheets writes the sheets into dir, a few at a time, and tells which of
+// them could be fetched.
+func fetchSheets(ctx context.Context, spec Spec, index int, level Level, sheets []int, dir string) map[int]bool {
+	var (
+		wg      sync.WaitGroup
+		mu      sync.Mutex
+		results = make(map[int]bool, len(sheets))
+		next    = make(chan int)
+	)
+
+	for range fetchWorkers {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			for sheet := range next {
+				ok := writeSheet(ctx, spec, index, level, sheet, dir)
+
+				mu.Lock()
+				results[sheet] = ok
+				mu.Unlock()
+			}
+		}()
+	}
+
+feeding:
+	for _, sheet := range sheets {
+		select {
+		case next <- sheet:
+		case <-ctx.Done():
+			break feeding
+		}
+	}
+	close(next)
+	wg.Wait()
+
+	return results
 }
