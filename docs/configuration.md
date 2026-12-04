@@ -12,7 +12,7 @@ quality = "best"              # best (up to what your biggest screen shows), 216
 
 [mpv]
 workspace = ""                # move mpv windows here; empty: leave them where the WM puts them
-args = []                     # extra mpv arguments, for example ["--volume=60"]
+args = []                     # extra mpv arguments, for example ["--volume=60"] or ["--keep-open=no"]
 cookies_from_browser = ""     # for example "firefox"; read [Cookies](troubleshooting.md#cookies)
 ui = "ytwatch"                # "ytwatch": controls like YouTube's; "mpv": keep mpv's own (or your uosc)
 subtitles = ""                # languages in order of preference, as YouTube names them: "en,pt-BR"; empty: none (j cycles in mpv)

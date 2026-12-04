@@ -347,6 +347,10 @@ func Start(videos []media.Video, cfg config.Config, opts Options) (*Process, err
 
 	args := []string{
 		"--force-window=immediate", "--quiet", "--title=" + mpvTitlePrefix + title,
+		// The window stays on the last frame when the video ends, instead of
+		// closing at once. In a queue only the last video stays. The args of the
+		// config come later, so "--keep-open=no" there turns it off.
+		"--keep-open=yes",
 		"--ytdl-raw-options-append=extractor-args=youtube:player_client=" + client +
 			";skip=translated_subs;player_skip=configs",
 	}
