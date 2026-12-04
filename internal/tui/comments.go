@@ -253,7 +253,11 @@ func (m *Model) handleCommentsKey(msg tea.KeyMsg) tea.Cmd {
 		m.focus = resultsPane
 
 		return nil
-	case "h", "left", "l", "right", "tab":
+	case "left":
+		return m.resizePanes(-shareStep)
+	case "right":
+		return m.resizePanes(shareStep)
+	case "h", "l", "tab":
 		if m.width >= wideWidth { // two panes: switch between them
 			m.focus = map[paneFocus]paneFocus{resultsPane: previewPane, previewPane: resultsPane}[m.focus]
 		}

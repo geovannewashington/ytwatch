@@ -101,10 +101,19 @@ type History struct {
 // Resumes tells whether the position in the videos is remembered.
 func (h History) Resumes() bool { return h.Enabled && h.Resume }
 
+// The results pane takes ResultsWidth percent of the width, from
+// MinResultsWidth to MaxResultsWidth.
+const (
+	MinResultsWidth = 25
+	MaxResultsWidth = 75
+)
+
 // UI configures how the interface moves. Animations is "full" (the default),
-// "minimal" (only the ones that show progress) or "off".
+// "minimal" (only the ones that show progress) or "off". ResultsWidth is the
+// percent of the width the results pane takes; the preview has the rest.
 type UI struct {
-	Animations string
+	Animations   string
+	ResultsWidth int
 }
 
 // Cache limits the thumbnail cache. Files older than MaxAgeDays are deleted
@@ -217,7 +226,7 @@ func Default() Config {
 		Download: Download{Dir: "~/Downloads/ytwatch"},
 		History:  History{Enabled: true, MaxAgeDays: 30, MaxEntries: 100, Resume: true},
 		Cache:    Cache{MaxAgeDays: 7, MaxSizeMB: 100},
-		UI:       UI{Animations: "full"},
+		UI:       UI{Animations: "full", ResultsWidth: 53},
 	}
 }
 
@@ -399,6 +408,11 @@ func (c *Config) set(section, key, raw string) error {
 			default:
 				err = fmt.Errorf("%q is not one of full, minimal, off", value)
 			}
+		}
+
+	case "ui.results_width":
+		if c.UI.ResultsWidth, err = parseBoundedInt(raw, MaxResultsWidth); err == nil && c.UI.ResultsWidth < MinResultsWidth {
+			err = fmt.Errorf("%d is below %d", c.UI.ResultsWidth, MinResultsWidth)
 		}
 
 	case "cache.max_age_days":

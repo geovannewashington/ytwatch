@@ -52,6 +52,7 @@ max_size_mb = 100
 
 [ui]
 animations = "full"           # full, minimal (only progress) or off
+results_width = 53            # percent of the width of the results pane, 25 to 75
 
 # Open description links (3o) with a program. The command runs without a
 # shell and %l is the link. Links without a match open in the browser.

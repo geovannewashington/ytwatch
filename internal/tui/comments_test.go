@@ -7,6 +7,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/geovannewashington/ytwatch/internal/config"
 	"github.com/geovannewashington/ytwatch/internal/media"
 	"github.com/geovannewashington/ytwatch/internal/youtube"
 )
@@ -197,5 +198,61 @@ func TestTheCommentsAndThePreviewShareTheKeyboardByFocus(t *testing.T) {
 	m.commentsKey(runeKey('h'))
 	if m.focus != resultsPane {
 		t.Error("h should focus the comments")
+	}
+}
+
+func TestArrowsMoveTheBorderBetweenThePanes(t *testing.T) {
+	m := New("test")
+	m.width, m.height = 140, 40
+	m.items = []media.Video{{ID: "video0001", Title: "Result One"}}
+
+	results, preview := m.paneWidths()
+	m.handleKey(tea.KeyMsg{Type: tea.KeyRight})
+	grown, shrunk := m.paneWidths()
+	if grown <= results || shrunk >= preview {
+		t.Fatalf("Right should widen the results: %d,%d -> %d,%d", results, preview, grown, shrunk)
+	}
+	if left, right, _, _ := m.previewGeometry(); left != grown+4 || right != shrunk {
+		t.Errorf("the thumbnail must follow the border: %d,%d", left, right)
+	}
+
+	for range 30 {
+		m.handleKey(tea.KeyMsg{Type: tea.KeyLeft})
+	}
+	if r, p := m.paneWidths(); r < 25 || p < minPreviewWidth || r+p > m.width-8 {
+		t.Errorf("a pane got too small or too big: %d,%d", r, p)
+	}
+	for range 60 {
+		m.handleKey(tea.KeyMsg{Type: tea.KeyRight})
+	}
+	if r, p := m.paneWidths(); p < minPreviewWidth || r+p > m.width-8 {
+		t.Errorf("the preview got too small: %d,%d", r, p)
+	}
+
+	// It works while reading comments, and does not change the focus.
+	m = commentsModel(t)
+	m.commentsKey(tea.KeyMsg{Type: tea.KeyLeft})
+	if m.leftShare >= config.Default().UI.ResultsWidth || m.focus != resultsPane || !m.showComments {
+		t.Errorf("share = %d, focus = %v", m.leftShare, m.focus)
+	}
+
+	// With one pane there is no border to move.
+	m.width = 80
+	m.leftShare = 0
+	m.handleKey(tea.KeyMsg{Type: tea.KeyRight})
+	if m.leftShare != 0 {
+		t.Error("a narrow terminal has no border to move")
+	}
+}
+
+func TestTheConfigSetsTheWidthOfTheResults(t *testing.T) {
+	cfg := config.Default()
+	cfg.UI.ResultsWidth = 30
+	m := New("test")
+	m.width = 140
+	before, _ := m.paneWidths()
+	m.SetConfig(cfg)
+	if after, _ := m.paneWidths(); after >= before {
+		t.Errorf("results_width = 30 should narrow the results: %d -> %d", before, after)
 	}
 }

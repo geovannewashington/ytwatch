@@ -252,6 +252,9 @@ type Model struct {
 	height        int
 	focus         paneFocus
 	previewScroll int
+	// leftShare is the percent of the width the results pane takes. The arrow
+	// keys change it; [ui] results_width sets it at the start.
+	leftShare int
 
 	// hideOnBlur hides the thumbnail while the terminal pane has no focus. The
 	// image is a separate desktop window, so tmux cannot hide it when you
@@ -347,6 +350,7 @@ func (m *Model) SetConfig(cfg config.Config) {
 	m.cfg = cfg
 	m.audioOnly = cfg.General.AudioOnly
 	m.quality = quality.Normalize(cfg.General.Quality)
+	m.leftShare = cfg.UI.ResultsWidth
 	m.animations = animationLevel(cfg.UI.Animations)
 	m.output = preview.ResolveOutput(cfg.Preview.Output, os.Getenv, m.kittyDetected, preview.Available())
 	m.overlay.Configure(m.output.Ueberzug)
@@ -1828,11 +1832,17 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 	case "s":
 		return m.playSelectedFrom(true)
 
-	case "h", "left":
+	case "left":
+		return m.resizePanes(-shareStep)
+
+	case "right":
+		return m.resizePanes(shareStep)
+
+	case "h":
 		m.focus = resultsPane
 		return nil
 
-	case "l", "right":
+	case "l":
 		if m.width >= wideWidth {
 			m.focus = previewPane
 		} else {
@@ -2484,10 +2494,38 @@ func (m *Model) paneWidths() (results, preview int) {
 
 	// Two panes, each with a 1-column border and 1-column padding per side.
 	content := m.width - 8
-	results = max(25, content*53/100)
+	results = max(25, content*m.paneShare()/100)
 	preview = max(minPreviewWidth, content-results)
 
 	return results, preview
+}
+
+// shareStep is how many percent an arrow key moves the border.
+const shareStep = 4
+
+func (m *Model) paneShare() int {
+	if m.leftShare == 0 {
+		return config.Default().UI.ResultsWidth
+	}
+
+	return m.leftShare
+}
+
+// resizePanes moves the border between the results and the preview by step
+// percent. The thumbnail is drawn again at the new place, as for a resize of
+// the terminal.
+func (m *Model) resizePanes(step int) tea.Cmd {
+	if m.width < wideWidth || len(m.items) == 0 {
+		return nil
+	}
+
+	m.leftShare = min(max(m.paneShare()+step, config.MinResultsWidth), config.MaxResultsWidth)
+	m.status = fmt.Sprintf("Results pane at %d%%", m.leftShare) + noteMark + "not saved, see results_width in [ui] in docs/configuration.md"
+	m.keepSelectionVisible()
+	m.scrollPreview(0)
+	m.showSelectedThumbnail()
+
+	return m.settleThumbnail()
 }
 
 // thumbnailsOn reports whether thumbnails can be drawn: they are not switched
@@ -3897,7 +3935,7 @@ func (m *Model) renderHelp() string {
 	// Tab, PageUp and so on) are left out on purpose.
 	rows := [][2]string{
 		{"j k", "Move through the results"},
-		{"h l", "Switch between the results and the preview"},
+		{"h l  ← →", "Switch panes · resize them"},
 		{"Enter  B", "Play (all of a playlist) / browse a playlist"},
 		{"c  Tab", "Open the channel of a video / switch its tabs (3 Tab: tab 3)"},
 		{"s  gh", "Play from the start / open the history"},

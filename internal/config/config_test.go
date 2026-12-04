@@ -382,3 +382,18 @@ func TestParseMpvUI(t *testing.T) {
 		}
 	}
 }
+
+func TestResultsWidthIsAPercentWithinLimits(t *testing.T) {
+	if got := Default().UI.ResultsWidth; got != 53 {
+		t.Errorf("default = %d", got)
+	}
+	cfg, err := Parse("[ui]\nresults_width = 40\n")
+	if err != nil || cfg.UI.ResultsWidth != 40 {
+		t.Fatalf("width = %d, err = %v", cfg.UI.ResultsWidth, err)
+	}
+	for _, bad := range []string{"10", "24", "76", "100", "\"wide\""} {
+		if _, err := Parse("[ui]\nresults_width = " + bad + "\n"); err == nil {
+			t.Errorf("results_width = %s should be refused", bad)
+		}
+	}
+}
