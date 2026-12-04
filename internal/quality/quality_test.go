@@ -10,9 +10,20 @@ func TestFormat(t *testing.T) {
 		"480P":  "bestvideo[height<=480]+" + OriginalAudio + "/best[height<=480]/best",
 		"nope":  "bestvideo+" + OriginalAudio + "/best",
 	} {
-		if got := Format(name); got != want {
+		if got := Format(name, 0); got != want {
 			t.Errorf("Format(%q) = %q, want %q", name, got, want)
 		}
+	}
+}
+
+func TestBestIsLimitedToTheScreen(t *testing.T) {
+	want := "bestvideo[height<=1440]+" + OriginalAudio + "/best[height<=1440]/best"
+	if got := Format(Best, 1440); got != want {
+		t.Errorf("Format(best, 1440) = %q, want %q", got, want)
+	}
+	// A level the user chose is kept, whatever the screen is.
+	if got := Format("480p", 1440); got != "bestvideo[height<=480]+"+OriginalAudio+"/best[height<=480]/best" {
+		t.Errorf("Format(480p, 1440) = %q", got)
 	}
 }
 

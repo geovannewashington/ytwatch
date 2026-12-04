@@ -8,7 +8,7 @@ stops ytwatch at start with an error that names the line.
 [general]
 browser = ""                  # command for o and chat; empty: $BROWSER, then the desktop default
 audio_only = false
-quality = "best"              # best, 1080p, 720p, 480p, 360p
+quality = "best"              # best (up to what your biggest screen shows), 2160p, 1440p, 1080p, 720p, 480p, 360p
 
 [mpv]
 workspace = ""                # move mpv windows here; empty: leave them where the WM puts them

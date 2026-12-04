@@ -3760,9 +3760,9 @@ func (m *Model) renderQuality() string {
 	b.WriteString(panelTitleStyle.Render("VIDEO QUALITY") + "\n\n")
 
 	for i, level := range quality.Levels {
-		label := "Up to " + level
+		label := level
 		if level == quality.Best {
-			label = "Best available"
+			label = "Best for your screen"
 		}
 
 		switch {
@@ -3772,7 +3772,8 @@ func (m *Model) renderQuality() string {
 			b.WriteString(helpStyle.Render("○ "+label) + "\n")
 		}
 	}
-	b.WriteString("\n" + metaStyle.Render("Applies to playing and downloading.") + "\n")
+	b.WriteString("\n" + metaStyle.Render("Best for your screen: the highest quality that\nyour biggest screen can show, never more.") + "\n")
+	b.WriteString("\n" + metaStyle.Render("Applies to playing and downloading.") + "\n\n")
 	b.WriteString(helpStyle.Render("j/k option · Enter choose · Esc cancel"))
 
 	box := helpBoxStyle.Render(b.String())

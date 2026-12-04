@@ -14,6 +14,7 @@ import (
 	"github.com/geovannewashington/ytwatch/internal/config"
 	"github.com/geovannewashington/ytwatch/internal/media"
 	"github.com/geovannewashington/ytwatch/internal/quality"
+	"github.com/geovannewashington/ytwatch/internal/screen"
 )
 
 // fileTemplate keeps names short and unique: the title is cut to 150 bytes and
@@ -38,7 +39,7 @@ func ExpandDir(dir string) (string, error) {
 
 // buildArgs returns the yt-dlp arguments. User arguments come last so they
 // can override the defaults, for example -f.
-func buildArgs(url, dir string, cfg config.Config, opts Options) []string {
+func buildArgs(url, dir string, cfg config.Config, opts Options, screenHeight int) []string {
 	args := []string{
 		"--no-playlist", "--no-warnings", "--quiet",
 		// --print makes yt-dlp skip the download unless told otherwise.
@@ -49,7 +50,7 @@ func buildArgs(url, dir string, cfg config.Config, opts Options) []string {
 	if opts.AudioOnly {
 		args = append(args, "-f", audioFormat)
 	} else {
-		args = append(args, "-f", quality.Format(opts.Quality))
+		args = append(args, "-f", quality.Format(opts.Quality, screenHeight))
 	}
 
 	if cfg.MPV.CookiesFromBrowser != "" {
@@ -93,7 +94,7 @@ func Run(ctx context.Context, v media.Video, cfg config.Config, opts Options) (s
 		return "", fmt.Errorf("create download folder: %w", err)
 	}
 
-	cmd := exec.CommandContext(ctx, "yt-dlp", buildArgs(url, dir, cfg, opts)...)
+	cmd := exec.CommandContext(ctx, "yt-dlp", buildArgs(url, dir, cfg, opts, screen.Cached())...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 

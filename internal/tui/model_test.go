@@ -26,6 +26,7 @@ import (
 	"github.com/geovannewashington/ytwatch/internal/media"
 	"github.com/geovannewashington/ytwatch/internal/player"
 	"github.com/geovannewashington/ytwatch/internal/preview"
+	"github.com/geovannewashington/ytwatch/internal/quality"
 	"github.com/geovannewashington/ytwatch/internal/resume"
 	"github.com/geovannewashington/ytwatch/internal/theme"
 	"github.com/geovannewashington/ytwatch/internal/youtube"
@@ -664,13 +665,15 @@ func TestQualityMenuPicksAndShowsInTheFooter(t *testing.T) {
 		t.Fatal("Q should open the quality menu")
 	}
 	out := m.View()
-	for _, want := range []string{"VIDEO QUALITY", "Best available", "Up to 1080p", "Up to 360p", "Esc cancel"} {
+	for _, want := range []string{"VIDEO QUALITY", "Best for your screen", "2160p", "360p", "biggest screen", "Esc cancel"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("menu is missing %q", want)
 		}
 	}
-	m.handleQualityKey(runeKey('j'))
-	m.handleQualityKey(runeKey('j')) // Up to 720p
+	at720 := slices.Index(quality.Levels, "720p")
+	for range at720 {
+		m.handleQualityKey(runeKey('j'))
+	}
 	m.handleQualityKey(tea.KeyMsg{Type: tea.KeyEnter})
 	if m.showQuality || m.quality != "720p" {
 		t.Fatalf("quality = %q, menu open = %v", m.quality, m.showQuality)
@@ -686,7 +689,7 @@ func TestQualityMenuPicksAndShowsInTheFooter(t *testing.T) {
 		t.Fatalf("Esc changed the quality to %q", m.quality)
 	}
 	m.handleKey(runeKey('Q'))
-	if m.qualityDraft != 2 {
+	if m.qualityDraft != at720 {
 		t.Fatalf("menu should start on the current level, got %d", m.qualityDraft)
 	}
 }

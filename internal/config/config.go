@@ -131,7 +131,7 @@ type General struct {
 	// downloads, and can be toggled with "a".
 	AudioOnly bool
 	// Quality is the video quality for playing and downloading: best (the
-	// default), 1080p, 720p, 480p or 360p. It can be changed with "Q".
+	// default), 2160p, 1440p, 1080p, 720p, 480p or 360p. It can be changed with "Q".
 	Quality string
 }
 

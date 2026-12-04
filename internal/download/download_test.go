@@ -20,7 +20,7 @@ func TestBuildArgsAudioOnlyAndUserArgsLast(t *testing.T) {
 	cfg.MPV.CookiesFromBrowser = "firefox"
 	cfg.Download.Args = []string{"--embed-metadata"}
 
-	args := buildArgs("https://youtu.be/x", "/tmp/d", cfg, Options{AudioOnly: true})
+	args := buildArgs("https://youtu.be/x", "/tmp/d", cfg, Options{AudioOnly: true}, 0)
 
 	want := []string{"-f", audioFormat, "--cookies-from-browser", "firefox", "--embed-metadata", "--", "https://youtu.be/x"}
 	if got := args[len(args)-len(want):]; !reflect.DeepEqual(got, want) {
@@ -29,20 +29,20 @@ func TestBuildArgsAudioOnlyAndUserArgsLast(t *testing.T) {
 }
 
 func TestBuildArgsVideoPrefersTheOriginalAudio(t *testing.T) {
-	args := buildArgs("u", "/tmp/d", config.Default(), Options{})
-	if i := slices.Index(args, "-f"); i < 0 || args[i+1] != quality.Format(quality.Best) {
+	args := buildArgs("u", "/tmp/d", config.Default(), Options{}, 0)
+	if i := slices.Index(args, "-f"); i < 0 || args[i+1] != quality.Format(quality.Best, 0) {
 		t.Fatalf("a download should not use a dubbed track: %v", args)
 	}
 }
 
 func TestBuildArgsQualityLimitsTheHeight(t *testing.T) {
-	args := buildArgs("u", "/tmp/d", config.Default(), Options{Quality: "720p"})
+	args := buildArgs("u", "/tmp/d", config.Default(), Options{Quality: "720p"}, 0)
 	i := slices.Index(args, "-f")
 	if i < 0 || args[i+1] != "bestvideo[height<=720]+"+quality.OriginalAudio+"/best[height<=720]/best" {
 		t.Fatalf("args = %v", args)
 	}
 	// Audio-only wins over a quality: there is no video to limit.
-	args = buildArgs("u", "/tmp/d", config.Default(), Options{Quality: "720p", AudioOnly: true})
+	args = buildArgs("u", "/tmp/d", config.Default(), Options{Quality: "720p", AudioOnly: true}, 0)
 	if i := slices.Index(args, "-f"); i < 0 || args[i+1] != audioFormat {
 		t.Fatalf("args = %v", args)
 	}

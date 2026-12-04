@@ -20,6 +20,7 @@ import (
 	"github.com/geovannewashington/ytwatch/internal/media"
 	"github.com/geovannewashington/ytwatch/internal/mpvui"
 	"github.com/geovannewashington/ytwatch/internal/quality"
+	"github.com/geovannewashington/ytwatch/internal/screen"
 	"github.com/geovannewashington/ytwatch/internal/wm"
 )
 
@@ -352,7 +353,7 @@ func Start(videos []media.Video, cfg config.Config, opts Options) (*Process, err
 	if opts.AudioOnly {
 		args = append(args, "--no-video", "--ytdl-format="+quality.OriginalAudio+"/best")
 	} else {
-		args = append(args, "--ytdl-format="+quality.Format(opts.Quality))
+		args = append(args, "--ytdl-format="+quality.Format(opts.Quality, screen.Height()))
 	}
 
 	// Forcing the Wayland context would break mpv on X11 sessions.
