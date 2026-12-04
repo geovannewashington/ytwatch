@@ -103,7 +103,7 @@ func validFileID(id string) bool {
 
 // cacheVersion is part of the cache file name. Raise it when the choice of
 // thumbnails improves, so old low-resolution files are not reused.
-const cacheVersion = "q2"
+const cacheVersion = "q3"
 
 // errUnusable marks a candidate that is missing or in a format the overlay may
 // not read, so the next candidate is tried. Network errors are not wrapped in
