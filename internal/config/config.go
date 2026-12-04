@@ -313,7 +313,18 @@ func Parse(text string) (Config, error) {
 	return cfg, cfg.checkLinks()
 }
 
+// renamed lists options that have a clearer name now. The old name still works.
+var renamed = map[string]string{
+	"mpv.ui":             "mpv.controls",
+	"mpv.prefetch":       "mpv.preload",
+	"cache.max_age_days": "preview.cache_max_age_days",
+	"cache.max_size_mb":  "preview.cache_max_size_mb",
+}
+
 func (c *Config) set(section, key, raw string) error {
+	if now, ok := renamed[section+"."+key]; ok {
+		section, key, _ = strings.Cut(now, ".")
+	}
 	if section == "theme" {
 		return c.setTheme(key, raw)
 	}
@@ -372,7 +383,7 @@ func (c *Config) set(section, key, raw string) error {
 		if value, err = parseString(raw); err == nil {
 			c.MPV.Subtitles, err = ParseSubtitleLanguages(value)
 		}
-	case "mpv.ui":
+	case "mpv.controls":
 		var value string
 		if value, err = parseString(raw); err == nil {
 			switch value = strings.ToLower(strings.TrimSpace(value)); value {
@@ -382,7 +393,7 @@ func (c *Config) set(section, key, raw string) error {
 				err = fmt.Errorf("invalid ui %q (ytwatch, mpv)", value)
 			}
 		}
-	case "mpv.prefetch":
+	case "mpv.preload":
 		c.MPV.Prefetch, err = strconv.ParseBool(raw)
 	case "mpv.auto_subtitles":
 		c.MPV.AutoSubtitles, err = strconv.ParseBool(raw)
@@ -430,9 +441,9 @@ func (c *Config) set(section, key, raw string) error {
 			err = fmt.Errorf("%d is below %d", c.UI.ResultsWidth, MinResultsWidth)
 		}
 
-	case "cache.max_age_days":
+	case "preview.cache_max_age_days":
 		c.Cache.MaxAgeDays, err = parseBoundedInt(raw, 36500)
-	case "cache.max_size_mb":
+	case "preview.cache_max_size_mb":
 		c.Cache.MaxSizeMB, err = parseBoundedInt(raw, 100000)
 
 	case "chat.enabled":

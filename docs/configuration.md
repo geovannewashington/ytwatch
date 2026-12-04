@@ -3,6 +3,9 @@
 The file is `~/.config/ytwatch/config.toml` (`$XDG_CONFIG_HOME` is respected).
 Every option is below with its default, so you can copy it as it is. A mistake
 stops ytwatch at start with an error that names the line.
+Options that were renamed still work under the old name: `[mpv] ui` is now
+`controls`, `[mpv] prefetch` is `preload`, and `[cache]` is in `[preview]` as
+`cache_max_age_days` and `cache_max_size_mb`.
 
 ```toml
 [general]
@@ -14,10 +17,10 @@ quality = "best"              # best (up to what your biggest screen shows), 216
 workspace = ""                # move mpv windows here; empty: leave them where the WM puts them
 args = []                     # extra mpv arguments, for example ["--volume=60"] or ["--keep-open=no"]
 cookies_from_browser = ""     # for example "firefox"; read [Cookies](troubleshooting.md#cookies)
-ui = "ytwatch"                # "ytwatch": controls like YouTube's; "mpv": keep mpv's own (or your uosc)
+controls = "ytwatch"          # "ytwatch": controls like YouTube's; "mpv": keep mpv's own (or your uosc)
 subtitles = ""                # languages in order of preference, as YouTube names them: "en,pt-BR"; empty: none (j cycles in mpv)
 auto_subtitles = false        # also use YouTube's automatic captions for those languages
-prefetch = true               # look up the stream of the selected video early, so it starts faster
+preload = true                # look up the stream of the selected video early, so it starts faster
 
 [chat]
 enabled = true                # open the chat of live streams and replays
@@ -34,7 +37,9 @@ name = "terminal"             # catppuccin, everforest, gruvbox, nord, tokyonigh
 
 [preview]
 output = "auto"               # auto, off, kitty, halfblocks, ueberzugpp, x11, wayland, sixel, iterm2, chafa
-hide_on_blur = true          # ueberzugpp: hide the image while the terminal has no focus
+hide_on_blur = true           # ueberzugpp: hide the image while the terminal has no focus
+cache_max_age_days = 7        # downloaded thumbnails are deleted after this many days...
+cache_max_size_mb = 100       # ...and the oldest go first when the folder is bigger than this
 # auto: kitty in kitty and Ghostty, else ueberzugpp if installed, else halfblocks
 
 [search]
@@ -47,10 +52,6 @@ enabled = true
 max_age_days = 30             # also how long the place in a video is remembered
 max_entries = 100
 resume = true                 # remember where you stopped in each video (needs enabled = true)
-
-[cache]                       # thumbnails
-max_age_days = 7
-max_size_mb = 100
 
 [ui]
 animations = "full"           # full, minimal (only progress) or off

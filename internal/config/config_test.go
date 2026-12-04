@@ -202,15 +202,15 @@ func TestParseCache(t *testing.T) {
 	if c := Default().Cache; c.MaxAgeDays != 7 || c.MaxSizeMB != 100 {
 		t.Fatalf("defaults: %+v", c)
 	}
-	cfg, err := Parse("[cache]\nmax_age_days = 3\nmax_size_mb = 20\n")
+	cfg, err := Parse("[preview]\ncache_max_age_days = 3\ncache_max_size_mb = 20\n")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if c := cfg.Cache; c.MaxAgeDays != 3 || c.MaxSizeMB != 20 {
 		t.Fatalf("cache: %+v", c)
 	}
-	for _, bad := range []string{"max_age_days = 0", "max_size_mb = 0", "max_size_mb = 1000000"} {
-		if _, err := Parse("[cache]\n" + bad + "\n"); err == nil {
+	for _, bad := range []string{"cache_max_age_days = 0", "cache_max_size_mb = 0", "cache_max_size_mb = 1000000"} {
+		if _, err := Parse("[preview]\n" + bad + "\n"); err == nil {
 			t.Errorf("%q should be rejected", bad)
 		}
 	}
@@ -370,15 +370,15 @@ func TestParseMpvUI(t *testing.T) {
 	}
 
 	for value, want := range map[string]string{`"mpv"`: "mpv", `"ytwatch"`: "ytwatch", `"MPV"`: "mpv", `" ytwatch "`: "ytwatch"} {
-		cfg, err := Parse("[mpv]\nui = " + value)
+		cfg, err := Parse("[mpv]\ncontrols = " + value)
 		if err != nil || cfg.MPV.UI != want {
-			t.Errorf("ui = %s: %q, %v", value, cfg.MPV.UI, err)
+			t.Errorf("controls = %s: %q, %v", value, cfg.MPV.UI, err)
 		}
 	}
 
 	for _, value := range []string{`"yt"`, `""`, `"mpv;rm"`} {
-		if _, err := Parse("[mpv]\nui = " + value); err == nil {
-			t.Errorf("ui = %s should be refused", value)
+		if _, err := Parse("[mpv]\ncontrols = " + value); err == nil {
+			t.Errorf("controls = %s should be refused", value)
 		}
 	}
 }
@@ -405,5 +405,23 @@ func TestHideOnBlurIsOnByDefaultAndCanBeTurnedOff(t *testing.T) {
 	cfg, err := Parse("[preview]\nhide_on_blur = false\n")
 	if err != nil || cfg.Preview.HideOnBlur {
 		t.Errorf("hide_on_blur = false: %v, %v", cfg.Preview.HideOnBlur, err)
+	}
+}
+
+func TestRenamedOptionsStillWorkUnderTheirOldName(t *testing.T) {
+	cfg, err := Parse("[mpv]\nui = \"mpv\"\nprefetch = false\n[cache]\nmax_age_days = 3\nmax_size_mb = 20\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MPV.UI != "mpv" || cfg.MPV.Prefetch || cfg.Cache.MaxAgeDays != 3 || cfg.Cache.MaxSizeMB != 20 {
+		t.Errorf("old names: %+v %+v", cfg.MPV, cfg.Cache)
+	}
+
+	if _, err := Parse("[mpv]\ncontrols = \"mpv\"\npreload = false\n"); err != nil {
+		t.Errorf("new names: %v", err)
+	}
+	// The old name keeps the checks of the new one.
+	if _, err := Parse("[cache]\nmax_size_mb = 0\n"); err == nil {
+		t.Error("a bad value under the old name is still an error")
 	}
 }
