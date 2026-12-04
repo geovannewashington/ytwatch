@@ -370,9 +370,11 @@ func SearchPage(
 			start, end := window(filteredPlaylistCount)
 			primary = filteredPlaylistCount
 			queries = append(queries, func() queryResult {
+				source := resultsURL(query, filters)
+
 				return runEntryQueryFrom(
 					searchCtx,
-					resultsURL(query, filters),
+					source,
 					start,
 					end,
 					loc,
@@ -380,7 +382,7 @@ func SearchPage(
 					media.Video.IsPlaylist,
 					&seen,
 					&uniqueCount,
-					emit,
+					withPageBadges(searchCtx, source, start, loc, parseLockupBadges, emit),
 				)
 			})
 		} else if filters.Type == TypeChannels {

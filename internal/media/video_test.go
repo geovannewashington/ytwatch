@@ -147,6 +147,23 @@ func TestThumbnailCandidatesForPlaylistsAndUnknownIDs(t *testing.T) {
 	}
 }
 
+func TestAPlaylistPictureIsThePlainOneOfItsFirstVideo(t *testing.T) {
+	listed := "https://i.ytimg.com/vi/EfjuhiFNJYw/hq720.jpg?sqp=blurred&rs=x"
+	playlist := Video{
+		ID:         "PLMzqVjdli9WE",
+		URL:        "https://www.youtube.com/playlist?list=PLMzqVjdli9WE",
+		Thumbnails: []ThumbnailRef{{URL: listed, Width: 720}},
+	}
+	want := []string{
+		"https://i.ytimg.com/vi/EfjuhiFNJYw/hq720.jpg",
+		listed,
+		"https://i.ytimg.com/vi/EfjuhiFNJYw/mqdefault.jpg",
+	}
+	if got := playlist.ThumbnailCandidates(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("candidates = %v, want %v", got, want)
+	}
+}
+
 func TestDurationTextFormatsShortsAsMinutesAndSeconds(t *testing.T) {
 	cases := []struct {
 		video Video

@@ -189,7 +189,17 @@ func (v Video) CanonicalURL() string {
 // but those are often WebP. The 320 px mqdefault.jpg always exists and is the
 // last resort, because it looks soft once the preview scales it up.
 func (v Video) ThumbnailCandidates() []string {
-	video := !v.IsPlaylist() && validVideoID.MatchString(v.ID)
+	// A playlist shows the picture of its first video. YouTube blurs the listed
+	// copy of some of them, but not the plain one of the video.
+	pictureID := ""
+	if !v.IsPlaylist() && validVideoID.MatchString(v.ID) {
+		pictureID = v.ID
+	}
+	for _, t := range v.Thumbnails {
+		if m := listedPicture.FindStringSubmatch(t.URL); pictureID == "" && m != nil {
+			pictureID = m[1]
+		}
+	}
 	var out []string
 	add := func(raw string) {
 		// Channel pictures come without a scheme, as "//yt3.ggpht.com/...".
@@ -202,8 +212,8 @@ func (v Video) ThumbnailCandidates() []string {
 		out = append(out, raw)
 	}
 
-	if video {
-		add("https://i.ytimg.com/vi/" + v.ID + "/hq720.jpg")
+	if pictureID != "" {
+		add("https://i.ytimg.com/vi/" + pictureID + "/hq720.jpg")
 	}
 
 	listed := slices.Clone(v.Thumbnails)
@@ -213,12 +223,15 @@ func (v Video) ThumbnailCandidates() []string {
 	}
 
 	add(v.Thumbnail)
-	if video {
-		add("https://i.ytimg.com/vi/" + v.ID + "/mqdefault.jpg")
+	if pictureID != "" {
+		add("https://i.ytimg.com/vi/" + pictureID + "/mqdefault.jpg")
 	}
 
 	return out
 }
+
+// listedPicture is the address of the picture of a video, with the ID of the video.
+var listedPicture = regexp.MustCompile(`^https://i\.ytimg\.com/vi/([A-Za-z0-9_-]{11})/`)
 
 func isHTTPS(raw string) bool {
 	parsed, err := url.Parse(raw)
