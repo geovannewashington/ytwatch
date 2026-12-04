@@ -215,6 +215,9 @@ type Model struct {
 	visual       bool           // a line selection is active (V)
 	parents      []resultsState // the results to go back to from an open playlist
 	listTitle    string         // title of the open playlist, empty for search results
+	listOwner    string         // @handle of its owner, when a pasted link opened it
+	listLink     bool           // a pasted link opened the playlist, so there is no search to show
+	hiddenVideos int            // unavailable videos the open playlist leaves out
 	channel      *channelView   // the open channel, nil outside a channel
 	pager        *pager         // the next page of an open playlist or channel tab
 	narrowBase   *narrowBase    // the whole list while the results are filtered with /
@@ -418,6 +421,7 @@ func (m *Model) beginSearch(query string) tea.Cmd {
 	m.setInput(query)
 	m.searchMode = false
 	m.parents, m.listTitle, m.channel = nil, "", nil
+	m.listOwner, m.listLink = "", false
 
 	// A pasted link shows that video, playlist or channel. It is not a search,
 	// so it stays out of the history and the filters do not apply.
@@ -432,6 +436,7 @@ func (m *Model) beginSearch(query string) tea.Cmd {
 			return tea.Batch(m.startChannelTab(), m.fetchChannelInfo())
 		}
 		url := link.PlaylistURL()
+		m.listTitle, m.listLink = "Playlist", true // the first entry tells the title
 		return m.startListing("Opening playlist...", youtube.BrowsePageSize, func(ctx context.Context, start int, emit func(youtube.Event)) {
 			youtube.BrowseFrom(ctx, url, start, loc, emit)
 		})
@@ -514,6 +519,7 @@ func (m *Model) startStream(
 	m.searchDone = false
 	m.metadataDone = false
 	m.searchError = ""
+	m.hiddenVideos = 0
 	m.items, m.ranks = nil, nil
 	m.selected = 0
 	m.top = 0
@@ -618,7 +624,23 @@ func (m *Model) resultsStatus() string {
 		return m.narrowStatus()
 	}
 
-	return plural(len(m.items), "result")
+	status := plural(len(m.items), "result")
+	if m.hiddenVideos > 0 {
+		// YouTube's own words for it.
+		status += " · " + unavailableNote(m.hiddenVideos)
+	}
+
+	return status
+}
+
+// unavailableNote tells how many videos of a playlist are left out because they
+// were removed or made private.
+func unavailableNote(n int) string {
+	if n == 1 {
+		return "1 unavailable video is hidden"
+	}
+
+	return fmt.Sprintf("%d unavailable videos are hidden", n)
 }
 
 // resultsState is a list of results that can be returned to.
@@ -930,6 +952,7 @@ func (m *Model) closePlaylist() tea.Cmd {
 	m.channel = last.channel
 	m.pager, m.resultCap = last.pager, last.resultCap
 	m.searching, m.searchDone, m.metadataDone, m.searchError = false, true, true, ""
+	m.hiddenVideos = 0
 	m.endVisual()
 	m.status = m.resultsStatus()
 
@@ -1365,6 +1388,9 @@ func (m *Model) trimResults() {
 func (m *Model) handleSearchEvent(event youtube.Event) []tea.Cmd {
 	switch event.Kind {
 	case youtube.EventResult:
+		if m.listLink && event.Video.PlaylistTitle != "" {
+			m.listTitle, m.listOwner = clean(event.Video.PlaylistTitle), clean(event.Video.PlaylistOwnerID)
+		}
 		if c := m.channel; c != nil {
 			if c.name == "" {
 				c.name = clean(event.Video.Channel)
@@ -1420,6 +1446,7 @@ func (m *Model) handleSearchEvent(event youtube.Event) []tea.Cmd {
 		}
 
 	case youtube.EventSearchDone:
+		m.hiddenVideos = event.Hidden
 		m.searchDone = true
 		m.searching = false
 		if p := m.pager; p != nil && p.busy {
@@ -3040,6 +3067,13 @@ func (m *Model) renderHeader() string {
 	switch {
 	case m.searchMode:
 		searchLine += renderInput(m.searchInput, m.searchCursor, max(10, m.width-8))
+	case m.listLink:
+		room := max(10, m.width-8)
+		if m.listOwner != "" {
+			searchLine += truncate(m.listOwner, room/3) + metaStyle.Render(" › ")
+			room -= room / 3
+		}
+		searchLine += playlistBadgeStyle.Render(playlistMark+" ") + truncate(m.listTitle, room-2)
 	case m.query == "" && m.listTitle != "":
 		searchLine += playlistBadgeStyle.Render(playlistMark+" ") + truncate(m.listTitle, max(10, m.width-10))
 	case m.query == "":

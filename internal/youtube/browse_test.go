@@ -490,3 +490,40 @@ func TestSearchPagesAskForTheEntriesAfterTheEarlierPages(t *testing.T) {
 		t.Errorf("Shorts have no second page: %s", args)
 	}
 }
+
+func TestBrowseHidesUnavailableVideosAndCountsThem(t *testing.T) {
+	binDir := t.TempDir()
+	log := filepath.Join(binDir, "args.log")
+	fake := `#!/bin/sh
+echo "$*" >> ` + log + `
+printf '%s\n' '{"id":"first000001","title":"First","playlist_count":4}'
+printf '%s\n' '{"id":"second00001","title":"Second","playlist_count":4,"playlist_title":"Mix","playlist_uploader_id":"@owner"}'
+`
+	if err := os.WriteFile(filepath.Join(binDir, "yt-dlp"), []byte(fake), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	var done Event
+	var first media.Video
+	Browse(context.Background(), "https://www.youtube.com/playlist?list=PLabc", locale.Locale{}, func(e Event) {
+		switch e.Kind {
+		case EventResult:
+			if e.Video.PlaylistTitle != "" {
+				first = e.Video
+			}
+		case EventSearchDone:
+			done = e
+		}
+	})
+
+	if data, _ := os.ReadFile(log); !strings.Contains(string(data), "no-youtube-unavailable-videos") {
+		t.Errorf("yt-dlp should not list unavailable videos: %s", data)
+	}
+	if done.Hidden != 2 {
+		t.Errorf("4 videos in the playlist and 2 listed: hidden = %d", done.Hidden)
+	}
+	if first.PlaylistTitle != "Mix" || first.PlaylistOwnerID != "@owner" {
+		t.Errorf("an entry says its playlist: %+v", first)
+	}
+}

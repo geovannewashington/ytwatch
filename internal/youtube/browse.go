@@ -37,7 +37,12 @@ func BrowseFrom(ctx context.Context, url string, start int, loc locale.Locale, e
 	) queryResult {
 		emit = withPageBadges(ctx, url, start, loc, parseLockupBadges, emit)
 
-		return runQueryFrom(ctx, url, start, start+BrowsePageSize-1, loc, mainRanking, nil, nil, seen, count, emit)
+		result := runQueryFrom(ctx, url, start, start+BrowsePageSize-1, loc, mainRanking, nil, nil, seen, count, emit)
+		if shown := start - 1 + result.listed; result.listed < BrowsePageSize && result.total > shown {
+			result.hidden = result.total - shown // this was the last page
+		}
+
+		return result
 	})
 }
 
@@ -235,7 +240,7 @@ func browseList(
 	case listCtx.Err() != nil && ctx.Err() == nil:
 		err = errBrowseTimedOut
 	}
-	emit(Event{Kind: EventSearchDone, Count: int(count.Load()), Err: err, More: result.listed >= BrowsePageSize})
+	emit(Event{Kind: EventSearchDone, Count: int(count.Load()), Err: err, More: result.listed >= BrowsePageSize, Hidden: result.hidden})
 	emit(Event{Kind: EventDetailsEnd, Count: int(count.Load())})
 }
 

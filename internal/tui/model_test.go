@@ -2917,3 +2917,26 @@ func TestClearingTheFilterAppliesTheCapToResultsThatCameInMeanwhile(t *testing.T
 		t.Errorf("the worst ranked should have gone, not the newcomer: %q", last)
 	}
 }
+
+func TestAPastedPlaylistLinkShowsThePlaylistInTheSearchLine(t *testing.T) {
+	m := New("")
+	m.width = 100
+	m.beginSearch("https://www.youtube.com/playlist?list=PL4cUxeGkcC9gC")
+	m.cancel()
+	m.handleSearchEvent(youtube.Event{Kind: youtube.EventResult, Video: media.Video{
+		ID: "abcdefghijk", Title: "A video", PlaylistTitle: "Study mix", PlaylistOwnerID: "@owner",
+	}})
+
+	line := m.renderHeader()
+	if !strings.Contains(line, "@owner › "+playlistMark+" Study mix") || strings.Contains(line, "youtube.com") {
+		t.Errorf("the search line should name the playlist: %q", line)
+	}
+
+	m.handleSearchEvent(youtube.Event{Kind: youtube.EventSearchDone, Count: 1, Hidden: 2})
+	if want := "1 result · 2 unavailable videos are hidden"; m.status != want {
+		t.Errorf("status = %q, want %q", m.status, want)
+	}
+	if got := unavailableNote(1); got != "1 unavailable video is hidden" {
+		t.Errorf("note = %q", got)
+	}
+}

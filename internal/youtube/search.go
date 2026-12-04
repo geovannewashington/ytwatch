@@ -57,6 +57,9 @@ type Event struct {
 	// order, so the interface places each result by its rank instead of by
 	// arrival, which keeps YouTube's own ordering.
 	Rank int
+	// Hidden is set on EventSearchDone of the last page of a playlist: how many
+	// of its videos are unavailable, and so not listed.
+	Hidden int
 	// More is set on EventSearchDone of a page of a playlist or a channel tab
 	// that was full: the next page may have more entries.
 	More bool
@@ -268,6 +271,11 @@ type queryResult struct {
 	// listed is how many entries yt-dlp listed, whatever was left out of rows.
 	// A page is full when listed reaches its size.
 	listed int
+	// total is the size of the playlist that was listed, with its unavailable
+	// videos, as the entries say it. It is 0 when they do not.
+	total int
+	// hidden is how many unavailable videos of a playlist are left out.
+	hidden int
 	err    error
 }
 
@@ -613,6 +621,10 @@ func runQueryFrom(
 		"--extractor-retries", "1", "--retries", "1",
 		"--extractor-args", "youtubetab:approximate_date",
 	}
+	if strings.Contains(source, "/playlist?list=") {
+		// Like YouTube, leave out the videos that were removed or made private.
+		args = append(args, "--compat-options", "no-youtube-unavailable-videos")
+	}
 	if listStart > 1 {
 		args = append(args, "--playlist-start", strconv.Itoa(listStart))
 	}
@@ -635,7 +647,7 @@ func runQueryFrom(
 	}
 	lowPriority(cmd)
 
-	rows, listed := 0, 0
+	rows, listed, total := 0, 0, 0
 	scanner := bufio.NewScanner(stdout)
 	scanner.Buffer(make([]byte, 64*1024), 8*1024*1024)
 	for scanner.Scan() {
@@ -647,6 +659,7 @@ func runQueryFrom(
 			continue
 		}
 		listed++
+		total = max(total, video.PlaylistCount)
 		if video.IsChannel() {
 			// A channel is not a video and has no page here. Its ID tells which
 			// streams belong to the channel the user searched for.
@@ -717,7 +730,7 @@ func runQueryFrom(
 		return queryResult{err: errors.New(message)}
 	}
 
-	return queryResult{rows: rows, listed: listed}
+	return queryResult{rows: rows, listed: listed, total: total}
 }
 
 // channelStreamsCount is how many entries of the Streams tab are read. Streams

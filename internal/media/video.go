@@ -35,6 +35,10 @@ type Video struct {
 	PlaylistUploader string `json:"playlist_uploader"`
 	// PlaylistChannelID is the ID of that channel.
 	PlaylistChannelID string `json:"playlist_channel_id"`
+	// PlaylistTitle and PlaylistOwnerID name the playlist a flat entry was
+	// listed from and its owner's @handle.
+	PlaylistTitle   string `json:"playlist_title"`
+	PlaylistOwnerID string `json:"playlist_uploader_id"`
 	// PlaylistType tells a course or a podcast from a plain playlist. It is
 	// not in yt-dlp's data: ytwatch learns it from the page or tab it listed.
 	PlaylistType string `json:"-"`
