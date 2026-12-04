@@ -38,7 +38,7 @@ output = "auto"               # auto, off, kitty, halfblocks, ueberzugpp, x11, w
 [search]
 language = "en"               # a code such as en, pt-BR or ja; empty: YouTube decides
 region = "US"                 # a two-letter country code; empty: YouTube decides
-hide = []                     # never show: shorts, playlists, live, upcoming, vods
+hide = []                     # never show: shorts, playlists, live, upcoming, vods, channels
 
 [history]
 enabled = true

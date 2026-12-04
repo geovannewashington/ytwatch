@@ -130,10 +130,11 @@ var kindNames = map[string]Kind{
 	"live":      KindLive,
 	"upcoming":  KindUpcoming,
 	"vods":      KindPastLive,
+	"channels":  KindChannel,
 }
 
 // KindNames lists the names ParseKind accepts, for messages.
-const KindNames = "shorts, playlists, live, upcoming, vods"
+const KindNames = "shorts, playlists, live, upcoming, vods, channels"
 
 // ParseKind returns the kind with that name (see KindNames).
 func ParseKind(name string) (Kind, bool) {

@@ -476,14 +476,42 @@ func withPageBadges(
 			if !waited {
 				badges, waited = <-pages, true
 			}
-			b, ok := badges[e.Video.ID]
-			if !ok {
-				b, ok = badges[e.Video.ChannelID]
+			mark(&e.Video, badges)
+		}
+		emit(e)
+	}
+}
+
+// mark gives v the badge that badges has for its ID or its channel.
+func mark(v *media.Video, badges map[string]pageBadge) {
+	b, ok := badges[v.ID]
+	if !ok {
+		b, ok = badges[v.ChannelID]
+	}
+	if ok {
+		v.ChannelVerified = v.ChannelVerified || b.verified || b.artist
+		v.ChannelArtist = v.ChannelArtist || b.artist
+	}
+}
+
+// withLateBadges is withPageBadges for a query that mostly has no badges to
+// give: the results page at source is downloaded at the same time as yt-dlp
+// lists, but it is only read when a channel comes, which most of the results
+// are not.
+func withLateBadges(ctx context.Context, source string, loc locale.Locale, emit func(Event)) func(Event) {
+	fetch := fetchResultsPage // read here, not in the goroutine, which can outlive a test
+	pages := make(chan []byte, 1)
+	go func() { pages <- fetchPage(ctx, source, loc, fetch) }()
+
+	var badges map[string]pageBadge
+	read := false
+
+	return func(e Event) {
+		if e.Kind == EventResult && e.Video.IsChannel() {
+			if !read {
+				badges, read = parseChannelBadges(<-pages), true
 			}
-			if ok {
-				e.Video.ChannelVerified = e.Video.ChannelVerified || b.verified || b.artist
-				e.Video.ChannelArtist = e.Video.ChannelArtist || b.artist
-			}
+			mark(&e.Video, badges)
 		}
 		emit(e)
 	}
@@ -498,6 +526,16 @@ func fetchPageBadges(
 	fetch func(context.Context, string, locale.Locale) ([]byte, error),
 	parse func([]byte) map[string]pageBadge,
 ) map[string]pageBadge {
+	return parse(fetchPage(ctx, source, loc, fetch))
+}
+
+// fetchPage downloads the results page at source, nil when it cannot be read.
+func fetchPage(
+	ctx context.Context,
+	source string,
+	loc locale.Locale,
+	fetch func(context.Context, string, locale.Locale) ([]byte, error),
+) []byte {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second) // it holds back the first result
 	defer cancel()
 
@@ -510,7 +548,7 @@ func fetchPageBadges(
 		return nil
 	}
 
-	return parse(page)
+	return page
 }
 
 // parseChannelBadges reads the IDs of the channels a results page marks with

@@ -302,8 +302,8 @@ func TestChannelResult(t *testing.T) {
 	if got := v.ChannelPage(); got != "https://www.youtube.com/channel/UCZwW2PXNovXy_xUIhmYv7cg" {
 		t.Errorf("ChannelPage() = %q", got)
 	}
-	if _, hideable := ParseKind("channels"); hideable {
-		t.Error("channels cannot be hidden")
+	if kind, hideable := ParseKind("channels"); !hideable || kind != KindChannel {
+		t.Error("channels can be hidden from a search")
 	}
 	if (Video{ID: "video0001"}).IsChannel() {
 		t.Error("a plain video is not a channel")

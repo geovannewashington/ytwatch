@@ -74,6 +74,9 @@ type ranking struct {
 	// onlyLive keeps only streams that are on air or upcoming. The query that
 	// looks for live streams returns unrelated videos otherwise.
 	onlyLive bool
+	// channels lets the channels of the query show among its results, at the
+	// place YouTube lists them.
+	channels bool
 }
 
 func (r ranking) at(position int) int { return r.base + position*r.step }
@@ -83,7 +86,9 @@ func (r ranking) at(position int) int { return r.base + position*r.step }
 // that end in a different digit, so two results never have the same rank and
 // the order does not depend on which query finishes first.
 var (
-	mainRanking     = ranking{base: 0, step: 10}
+	mainRanking = ranking{base: 0, step: 10}
+	// mixedRanking is the main query of a search that is not filtered.
+	mixedRanking    = ranking{base: 0, step: 10, channels: true}
 	playlistRanking = ranking{base: 86, step: 40}
 	liveRanking     = ranking{base: 365, step: 10, onlyLive: true}
 	// channelLiveRanking is for the streams on the Streams tab of the matched
@@ -438,12 +443,12 @@ func SearchPage(
 				mainStart,
 				mainEnd,
 				loc,
-				mainRanking,
+				mixedRanking,
 				channel,
 				hidden,
 				&seen,
 				&uniqueCount,
-				emit,
+				withLateBadges(searchCtx, resultsURL(query, Filters{}), loc, emit),
 			)
 		})
 		if !skipLive {
@@ -572,6 +577,10 @@ func SearchPage(
 	emit(Event{Kind: EventDetailsEnd, Count: int(uniqueCount.Load())})
 }
 
+// maxMixedChannels is how many channels a search that is not filtered shows
+// among its results, as YouTube shows one or two near the top.
+const maxMixedChannels = 2
+
 // runQuery runs one yt-dlp search and streams its results. source is a
 // "ytsearchN:query" spec or a results-page URL; listEnd limits how many
 // entries a URL returns (a ytsearch spec carries its own count, so it is 0).
@@ -649,7 +658,7 @@ func runQueryFrom(
 	}
 	lowPriority(cmd)
 
-	rows, listed, total := 0, 0, 0
+	rows, listed, total, channels := 0, 0, 0, 0
 	scanner := bufio.NewScanner(stdout)
 	scanner.Buffer(make([]byte, 64*1024), 8*1024*1024)
 	for scanner.Scan() {
@@ -663,10 +672,20 @@ func runQueryFrom(
 		listed++
 		total = max(total, video.PlaylistCount)
 		if video.IsChannel() {
-			// A channel is not a video and has no page here. Its ID tells which
-			// streams belong to the channel the user searched for.
+			// Its ID tells which streams belong to the channel the user
+			// searched for.
 			if channel != nil {
 				channel.settle(video.ID, video.Title)
+			}
+			if !order.channels || hidden[media.KindChannel] || channels >= maxMixedChannels {
+				continue
+			}
+			if _, duplicate := seen.LoadOrStore(video.ID, struct{}{}); !duplicate {
+				// Just before the next result, and in order among the channels,
+				// so two ranks never tie.
+				rank := order.at(offset+rows) - 1 - channels
+				channels++
+				emit(Event{Kind: EventResult, Video: video, Count: int(uniqueCount.Add(1)), Rank: rank})
 			}
 			continue
 		}

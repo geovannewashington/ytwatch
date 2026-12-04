@@ -251,7 +251,7 @@ func TestFetchDetailsBatchUsesOneRunForSeveralVideos(t *testing.T) {
 	}
 }
 
-func TestSearchHidesTheChannelAndPutsItsLiveStreamFirst(t *testing.T) {
+func TestSearchPutsTheLiveStreamOfTheMatchedChannelFirst(t *testing.T) {
 	binDir := t.TempDir()
 	fake := `#!/bin/sh
 args="$*"
@@ -285,8 +285,8 @@ esac
 			mu.Unlock()
 		}
 	})
-	if _, found := rank["UCchannel1"]; found {
-		t.Error("the channel must not be a result")
+	if rank["UCchannel1"] >= rank["first000001"] {
+		t.Errorf("the channel is listed where it was found, ranks: %v", rank)
 	}
 	if rank["stream00001"] >= rank["first000001"] {
 		t.Errorf("the channel's own stream should come first, ranks: %v", rank)
@@ -597,5 +597,58 @@ func TestFetchCountAsksForMoreOnlyWhenStreamsOrRecordingsAreHidden(t *testing.T)
 	}
 	if got := fetchCount(ResultLimit, map[media.Kind]bool{media.KindPastLive: true}); got != ResultLimit*3/2 {
 		t.Errorf("hidden recordings need extra results: got %d", got)
+	}
+}
+
+func TestSearchShowsTheFirstChannelsAmongTheResultsWithTheirMarks(t *testing.T) {
+	binDir := t.TempDir()
+	fake := `#!/bin/sh
+case "$*" in
+  *--dump-single-json*) exit 1 ;;
+  *'ytsearch50:singer'*)
+    printf '%s\n' '{"id":"first000001","title":"First"}'
+    printf '%s\n' '{"id":"UCartist0000000000000000","title":"Singer","channel_is_verified":true,"url":"https://www.youtube.com/channel/UCartist0000000000000000"}'
+    printf '%s\n' '{"id":"UCverified000000000000000","title":"Maker","channel_is_verified":true,"url":"https://www.youtube.com/channel/UCverified000000000000000"}'
+    printf '%s\n' '{"id":"UCplain0000000000000000","title":"Third","url":"https://www.youtube.com/channel/UCplain0000000000000000"}'
+    printf '%s\n' '{"id":"second00001","title":"Second"}'
+    ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(binDir, "yt-dlp"), []byte(fake), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	old := fetchResultsPage
+	t.Cleanup(func() { fetchResultsPage = old })
+	fetchResultsPage = func(context.Context, string, locale.Locale) ([]byte, error) { return []byte(artistPage), nil }
+
+	run := func(hide []media.Kind) (ranks map[string]int, marks map[string]string) {
+		ranks, marks = map[string]int{}, map[string]string{}
+		var mu sync.Mutex
+		Search(context.Background(), "singer", Filters{}, hide, locale.Locale{}, func(e Event) {
+			if e.Kind == EventResult {
+				mu.Lock()
+				ranks[e.Video.ID], marks[e.Video.ID] = e.Rank, e.Video.ChannelBadge()
+				mu.Unlock()
+			}
+		})
+		return ranks, marks
+	}
+
+	ranks, marks := run(nil)
+	if _, found := ranks["UCplain0000000000000000"]; found || len(ranks) != 4 {
+		t.Errorf("a search shows two channels at most: %v", ranks)
+	}
+	if ranks["UCartist0000000000000000"] == ranks["UCverified000000000000000"] ||
+		ranks["first000001"] > ranks["UCartist0000000000000000"] || ranks["UCverified000000000000000"] > ranks["second00001"] {
+		t.Errorf("the channels come where they were listed, with ranks that do not tie: %v", ranks)
+	}
+	if marks["UCartist0000000000000000"] == "" || marks["UCartist0000000000000000"] == marks["UCverified000000000000000"] {
+		t.Errorf("the artist channel has its own mark: %q", marks)
+	}
+
+	ranks, _ = run([]media.Kind{media.KindChannel})
+	if len(ranks) != 2 {
+		t.Errorf("hidden channels are not shown: %v", ranks)
 	}
 }
