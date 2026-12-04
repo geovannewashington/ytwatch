@@ -434,7 +434,36 @@ func (o *Overlay) Remove() {
 	}
 
 	o.visible = false
-	_ = o.writeLocked(map[string]any{"action": "remove", "identifier": "ytwatch-preview"})
+	_ = o.writeLocked(removeCommand)
+	o.removeAgainLocked()
+}
+
+var removeCommand = map[string]any{"action": "remove", "identifier": "ytwatch-preview"}
+
+// lateRemoveWindow is how long after an add a remove is sent again.
+const lateRemoveWindow = 3 * time.Second
+
+// removeAgainLocked repeats a remove that follows an add closely. ueberzugpp
+// makes the window of an add in the background, so a remove that comes before
+// the window exists finds nothing, and the window then stays on screen, over
+// whatever the user switched to. A remove for an image that is not there does
+// nothing.
+func (o *Overlay) removeAgainLocked() {
+	added := o.lastAdd
+	if time.Since(added) > lateRemoveWindow {
+		return
+	}
+
+	for _, wait := range []time.Duration{300 * time.Millisecond, time.Second} {
+		time.AfterFunc(wait, func() {
+			o.mu.Lock()
+			defer o.mu.Unlock()
+			// A newer add means the image is wanted again.
+			if o.active && o.stdin != nil && !o.visible && o.lastAdd.Equal(added) {
+				_ = o.writeLocked(removeCommand)
+			}
+		})
+	}
 }
 
 func (o *Overlay) Close() {
