@@ -256,3 +256,23 @@ func TestTheConfigSetsTheWidthOfTheResults(t *testing.T) {
 		t.Errorf("results_width = 30 should narrow the results: %d -> %d", before, after)
 	}
 }
+
+func TestStreamsAreLookedUpOnlyForVideosThatCanPlay(t *testing.T) {
+	m := New("test")
+	m.items = []media.Video{
+		{ID: "video000001", Title: "Video"},
+		{ID: "PLplaylist0001", Title: "List", URL: "https://www.youtube.com/playlist?list=PLplaylist0001"},
+	}
+	if m.prefetchStreams() == nil {
+		t.Error("a video should be looked up")
+	}
+	m.selected = 1
+	if m.prefetchStreams() != nil {
+		t.Error("a playlist has no stream to look up")
+	}
+	m.selected = 0
+	m.cfg.MPV.Prefetch = false
+	if m.prefetchStreams() != nil {
+		t.Error("prefetch = false turns it off")
+	}
+}

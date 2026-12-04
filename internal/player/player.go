@@ -309,6 +309,15 @@ var mpvKnows = func(option string) bool {
 	return strings.Contains(knownOptions, option+" ") || strings.Contains(knownOptions, option+"\n")
 }
 
+// formatFor is the yt-dlp format of a playback.
+func formatFor(opts Options) string {
+	if opts.AudioOnly {
+		return quality.OriginalAudio + "/best"
+	}
+
+	return quality.Format(opts.Quality, screen.Cached())
+}
+
 // Start opens videos in one mpv. Several videos make a queue that mpv steps
 // through like a playlist.
 func Start(videos []media.Video, cfg config.Config, opts Options) (*Process, error) {
@@ -342,13 +351,7 @@ func Start(videos []media.Video, cfg config.Config, opts Options) (*Process, err
 	// it while yt-dlp still looks up the stream.
 	// With cookies the default client only gives 360p, so web_safari is
 	// always needed then.
-	// The JavaScript player takes about a second to fetch and run. The default
-	// client does not need it to give streams, so it is skipped, and a failure
-	// is tried again with web_safari, which needs it (see NeedsWebSafari).
-	client, skip := "default", "configs,js"
-	if opts.WebSafari || cfg.MPV.CookiesFromBrowser != "" {
-		client, skip = "default,web_safari", "configs"
-	}
+	format, extractor := lookupSettings(cfg, opts)
 
 	args := []string{
 		"--force-window=immediate", "--quiet", "--title=" + mpvTitlePrefix + title,
@@ -356,13 +359,11 @@ func Start(videos []media.Video, cfg config.Config, opts Options) (*Process, err
 		// closing at once. In a queue only the last video stays. The args of the
 		// config come later, so "--keep-open=no" there turns it off.
 		"--keep-open=yes",
-		"--ytdl-raw-options-append=extractor-args=youtube:player_client=" + client +
-			";skip=translated_subs;player_skip=" + skip,
+		"--ytdl-raw-options-append=extractor-args=" + extractor,
 	}
+	args = append(args, "--ytdl-format="+format)
 	if opts.AudioOnly {
-		args = append(args, "--no-video", "--ytdl-format="+quality.OriginalAudio+"/best")
-	} else {
-		args = append(args, "--ytdl-format="+quality.Format(opts.Quality, screen.Height()))
+		args = append(args, "--no-video")
 	}
 
 	// Forcing the Wayland context would break mpv on X11 sessions.
@@ -410,8 +411,18 @@ func Start(videos []media.Video, cfg config.Config, opts Options) (*Process, err
 
 	args = append(args, cfg.MPV.Args...)
 
+	var env []string
+	if cfg.MPV.Prefetch {
+		var saved []string
+		saved, env = useSavedStreams(cfg, opts)
+		args = append(args, saved...)
+	}
+
 	cmd := exec.Command(path, append(args, append([]string{"--"}, urls...)...)...)
 	cmd.Stdin = nil
+	if env != nil {
+		cmd.Env = append(os.Environ(), env...)
+	}
 
 	// mpv writes its output to an unlinked temp file. A pipe would close when
 	// ytwatch exits and kill mpv on its next write; a file lets playback

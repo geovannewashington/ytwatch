@@ -1,0 +1,205 @@
+package player
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/geovannewashington/ytwatch/internal/config"
+	"github.com/geovannewashington/ytwatch/internal/media"
+)
+
+// Before mpv plays a video, yt-dlp looks up its streams, which takes seconds
+// with a black window. Prefetch makes that lookup while the video is only
+// selected, and keeps the answer in a file. When mpv runs the lookup program
+// (script-opts ytdl_hook-ytdl_path), a small script gives it the saved answer
+// instead, if there is a fresh one, and runs yt-dlp as usual if not.
+
+// streamMaxAge is how long a saved lookup is used. The stream addresses stay
+// valid for hours, so this is far inside that.
+const streamMaxAge = 20 * time.Minute
+
+// maxSavedStreams is how many lookups are kept; each is a few hundred KB.
+const maxSavedStreams = 8
+
+// lookupScript is the lookup program of mpv. It reads the video ID from the
+// last argument, the address, and only trusts it when it has nothing but the
+// characters of an ID, so it cannot name a file outside the folder.
+const lookupScript = `#!/bin/sh
+for last; do :; done
+id=${last##*v=}
+case $id in
+''|*[!A-Za-z0-9_-]*) ;;
+*)
+	f=$YTWATCH_STREAMS/$id-$YTWATCH_STREAMS_KEY.json
+	if [ -n "$(find "$f" -mmin -20 2>/dev/null)" ]; then exec cat "$f"; fi
+	;;
+esac
+exec yt-dlp "$@"
+`
+
+// streamDir is a folder in the cache of the user, closed to others: a file in
+// it decides which streams mpv plays.
+func streamDir() (string, error) {
+	base, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
+	}
+
+	dir := filepath.Join(base, "ytwatch", "streams")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+
+	return dir, os.Chmod(dir, 0o700)
+}
+
+// lookupSettings are the format and the YouTube client options that mpv gives
+// yt-dlp for a playback.
+func lookupSettings(cfg config.Config, opts Options) (format, extractorArgs string) {
+	client, skip := "default", "configs,js"
+	if opts.WebSafari || cfg.MPV.CookiesFromBrowser != "" {
+		client, skip = "default,web_safari", "configs"
+	}
+
+	return formatFor(opts), "youtube:player_client=" + client + ";skip=translated_subs;player_skip=" + skip
+}
+
+// lookupArgs are the arguments for yt-dlp that give the same answer as the
+// lookup of mpv's ytdl_hook for the same settings.
+func lookupArgs(cfg config.Config, opts Options) []string {
+	format, extractor := lookupSettings(cfg, opts)
+	args := []string{
+		"--no-warnings", "-J", "--flat-playlist", "--no-playlist",
+		"--sub-format", "ass/srt/best", "--sub-langs", "all", "--write-srt",
+		"--format", format, "--extractor-args", extractor,
+	}
+	if cfg.MPV.CookiesFromBrowser != "" {
+		args = append(args, "--cookies-from-browser", cfg.MPV.CookiesFromBrowser)
+	}
+	if cfg.MPV.Subtitles != "" && cfg.MPV.AutoSubtitles {
+		args = append(args, "--write-auto-subs", "--sub-langs", strings.ReplaceAll(cfg.MPV.Subtitles, ",", "|"))
+	}
+
+	return args
+}
+
+// lookupKey names the settings of a lookup, so an answer is only used for a
+// playback that asks for the same.
+func lookupKey(cfg config.Config, opts Options) string {
+	sum := sha256.Sum256([]byte(strings.Join(lookupArgs(cfg, opts), "\x00")))
+
+	return hex.EncodeToString(sum[:6])
+}
+
+// ownLookup reports whether the mpv arguments of the config change how mpv asks
+// yt-dlp (--ytdl-format, --ytdl-raw-options, ...). A saved lookup was made
+// without them, so it is neither made nor used then.
+func ownLookup(cfg config.Config) bool {
+	return slices.ContainsFunc(cfg.MPV.Args, func(arg string) bool { return strings.Contains(arg, "ytdl") })
+}
+
+// Prefetch looks up the streams of a video and saves the answer for the next
+// Start with the same settings. It does nothing when a fresh answer is there.
+func Prefetch(ctx context.Context, v media.Video, cfg config.Config, opts Options) error {
+	if !validID(v.ID) {
+		return fmt.Errorf("not a video ID")
+	}
+	if ownLookup(cfg) {
+		return nil
+	}
+	dir, err := streamDir()
+	if err != nil {
+		return err
+	}
+
+	file := filepath.Join(dir, v.ID+"-"+lookupKey(cfg, opts)+".json")
+	if info, err := os.Stat(file); err == nil && time.Since(info.ModTime()) < streamMaxAge {
+		return nil
+	}
+
+	tmp, err := os.CreateTemp(dir, "lookup-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	defer tmp.Close()
+
+	cmd := exec.CommandContext(ctx, "yt-dlp", append(lookupArgs(cfg, opts), "--", v.CanonicalURL())...)
+	cmd.Stdout = tmp
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	_ = syscall.Setpriority(syscall.PRIO_PROCESS, cmd.Process.Pid, 10)
+	if err := cmd.Wait(); err != nil {
+		return err
+	}
+
+	if err := os.Rename(tmp.Name(), file); err != nil {
+		return err
+	}
+	pruneStreams(dir)
+
+	return nil
+}
+
+// pruneStreams deletes the saved lookups that are old and the oldest of those
+// beyond maxSavedStreams.
+func pruneStreams(dir string) {
+	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
+	type saved struct {
+		path string
+		at   time.Time
+	}
+
+	var keep []saved
+	for _, f := range files {
+		info, err := os.Stat(f)
+		if err != nil {
+			continue
+		}
+		if time.Since(info.ModTime()) > streamMaxAge {
+			_ = os.Remove(f)
+			continue
+		}
+		keep = append(keep, saved{f, info.ModTime()})
+	}
+
+	slices.SortFunc(keep, func(a, b saved) int { return b.at.Compare(a.at) })
+	for _, s := range keep[min(len(keep), maxSavedStreams):] {
+		_ = os.Remove(s.path)
+	}
+}
+
+// useSavedStreams makes mpv ask the lookup script, which answers from what
+// Prefetch saved. It returns the arguments for mpv and the environment the
+// script reads, or nothing when the folder or the script cannot be made, and
+// mpv then looks up the streams by itself.
+func useSavedStreams(cfg config.Config, opts Options) (args, env []string) {
+	if ownLookup(cfg) {
+		return nil, nil
+	}
+	dir, err := streamDir()
+	if err != nil {
+		return nil, nil
+	}
+
+	script := filepath.Join(dir, "lookup.sh")
+	if data, _ := os.ReadFile(script); string(data) != lookupScript {
+		tmp := script + ".new"
+		if os.WriteFile(tmp, []byte(lookupScript), 0o700) != nil || os.Rename(tmp, script) != nil {
+			return nil, nil
+		}
+	}
+
+	return []string{"--script-opts-append=ytdl_hook-ytdl_path=" + script},
+		[]string{"YTWATCH_STREAMS=" + dir, "YTWATCH_STREAMS_KEY=" + lookupKey(cfg, opts)}
+}

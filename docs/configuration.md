@@ -17,6 +17,7 @@ cookies_from_browser = ""     # for example "firefox"; read [Cookies](troublesho
 ui = "ytwatch"                # "ytwatch": controls like YouTube's; "mpv": keep mpv's own (or your uosc)
 subtitles = ""                # languages in order of preference, as YouTube names them: "en,pt-BR"; empty: none (j cycles in mpv)
 auto_subtitles = false        # also use YouTube's automatic captions for those languages
+prefetch = true               # look up the stream of the selected video early, so it starts faster
 
 [chat]
 enabled = true                # open the chat of live streams and replays

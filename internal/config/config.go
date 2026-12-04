@@ -172,6 +172,10 @@ type MPV struct {
 	Subtitles string
 	// AutoSubtitles also uses YouTube's automatic captions for Subtitles.
 	AutoSubtitles bool
+	// Prefetch looks up the streams of the selected video while it is only
+	// selected, so it starts faster when played. It costs one yt-dlp run each
+	// time the selection rests on a video.
+	Prefetch bool
 	// UI is "ytwatch" (the default) for the controls of ytwatch, which look
 	// like those of YouTube, or "mpv" to keep the controls of mpv, for a user
 	// who has their own.
@@ -221,7 +225,7 @@ type Chat struct {
 func Default() Config {
 	return Config{
 		General:  General{Quality: quality.Best},
-		MPV:      MPV{UI: "ytwatch"},
+		MPV:      MPV{UI: "ytwatch", Prefetch: true},
 		Chat:     Chat{Enabled: true},
 		Download: Download{Dir: "~/Downloads/ytwatch"},
 		History:  History{Enabled: true, MaxAgeDays: 30, MaxEntries: 100, Resume: true},
@@ -369,6 +373,8 @@ func (c *Config) set(section, key, raw string) error {
 				err = fmt.Errorf("invalid ui %q (ytwatch, mpv)", value)
 			}
 		}
+	case "mpv.prefetch":
+		c.MPV.Prefetch, err = strconv.ParseBool(raw)
 	case "mpv.auto_subtitles":
 		c.MPV.AutoSubtitles, err = strconv.ParseBool(raw)
 

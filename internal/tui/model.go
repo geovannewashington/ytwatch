@@ -283,6 +283,7 @@ type Model struct {
 	prefetchCtx    context.Context
 	prefetchCancel context.CancelFunc
 	prefetchSeq    int
+	streamCancel   context.CancelFunc
 	prefetchTried  map[string]bool // asked once: in flight, done or failed
 	thumbLoadingID string
 	thumbFailures  map[string]time.Time
@@ -1124,7 +1125,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Tick(prefetchDelay, func(time.Time) tea.Msg { return msg })
 		}
 
-		return m, m.prefetchNeighbors()
+		return m, tea.Batch(m.prefetchNeighbors(), m.prefetchStreams())
 
 	case prefetchedMsg:
 		switch {
@@ -1312,7 +1313,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		if m.showQuality {
 			m.handleQualityKey(msg)
-			return m, nil
+			return m, m.prefetchStreams() // the lookup depends on the quality
 		}
 
 		// The comments own the keyboard until they are closed, so no other
@@ -2010,7 +2011,7 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 			m.status = "Audio only off"
 		}
 
-		return nil
+		return m.prefetchStreams() // the lookup depends on the mode
 
 	case "B":
 		v, ok := m.selectedVideo()
@@ -2266,6 +2267,31 @@ func (m *Model) scheduleThumbnail() tea.Cmd {
 	}
 
 	return tea.Batch(cmds...)
+}
+
+// prefetchStreams looks up the streams of the selected video in the background,
+// so mpv does not have to when it is played. Only one lookup runs: moving to
+// another video ends it. Playlists, channels and streams that are not on air
+// have nothing to look up.
+func (m *Model) prefetchStreams() tea.Cmd {
+	v, ok := m.selectedVideo()
+	if m.streamCancel != nil {
+		m.streamCancel()
+		m.streamCancel = nil
+	}
+	if !ok || !m.cfg.MPV.Prefetch || v.IsPlaylist() || v.IsChannel() || !v.HasVideoID() || v.IsUpcoming() || v.IsCurrentlyLive() {
+		return nil
+	}
+
+	ctx, cancel := context.WithTimeout(m.ctx, 40*time.Second)
+	m.streamCancel = cancel
+	cfg, opts := m.cfg, player.Options{AudioOnly: m.audioOnly, Quality: m.quality}
+
+	return func() tea.Msg {
+		_ = player.Prefetch(ctx, v, cfg, opts) // a failed lookup is made again by mpv
+
+		return nil
+	}
 }
 
 // detailTargets lists the rows that need a detail lookup: the selected row,

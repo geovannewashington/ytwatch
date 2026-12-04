@@ -1,7 +1,9 @@
 package player
 
 import (
+	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -369,5 +371,101 @@ func TestNeedsWebSafariForAForbiddenOrMissingStream(t *testing.T) {
 	}
 	if NeedsWebSafari(nil) {
 		t.Error("no error needs nothing")
+	}
+}
+
+func fakeYtDlp(t *testing.T, body string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "yt-dlp"), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+}
+
+func TestLookupKeyChangesWithWhatIsAskedFor(t *testing.T) {
+	cfg := config.Default()
+	base := lookupKey(cfg, Options{Quality: "best"})
+	if lookupKey(cfg, Options{Quality: "best", StartOver: true}) != base {
+		t.Error("starting over does not change the lookup")
+	}
+	for name, key := range map[string]string{
+		"quality":  lookupKey(cfg, Options{Quality: "720p"}),
+		"audio":    lookupKey(cfg, Options{Quality: "best", AudioOnly: true}),
+		"client":   lookupKey(cfg, Options{Quality: "best", WebSafari: true}),
+		"subtitle": lookupKey(config.Config{MPV: config.MPV{Subtitles: "en", AutoSubtitles: true}}, Options{Quality: "best"}),
+	} {
+		if key == base {
+			t.Errorf("%s should change the key", name)
+		}
+	}
+}
+
+func TestPrefetchSavesTheLookupAndTheScriptGivesItToMpv(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	ran := filepath.Join(t.TempDir(), "ran")
+	fakeYtDlp(t, `echo run >> `+ran+`; echo '{"id":"saved"}'`)
+
+	cfg, opts := config.Default(), Options{Quality: "720p"}
+	v := media.Video{ID: "abcdefghijk"}
+	if err := Prefetch(context.Background(), v, cfg, opts); err != nil {
+		t.Fatal(err)
+	}
+	if err := Prefetch(context.Background(), v, cfg, opts); err != nil { // fresh: no new run
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(ran); strings.Count(string(data), "run") != 1 {
+		t.Errorf("yt-dlp ran %q, want once", data)
+	}
+
+	args, env := useSavedStreams(cfg, opts)
+	if len(args) != 1 || !strings.HasPrefix(args[0], "--script-opts-append=ytdl_hook-ytdl_path=") || len(env) != 2 {
+		t.Fatalf("args = %v, env = %v", args, env)
+	}
+	script := strings.TrimPrefix(args[0], "--script-opts-append=ytdl_hook-ytdl_path=")
+	if info, err := os.Stat(script); err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("the script must be closed to others: %v, %v", info, err)
+	}
+
+	run := func(url string, env []string) string {
+		cmd := exec.Command(script, "-J", "--", url)
+		cmd.Env = append(os.Environ(), env...)
+		out, _ := cmd.Output()
+
+		return strings.TrimSpace(string(out))
+	}
+	if got := run("https://www.youtube.com/watch?v=abcdefghijk", env); got != `{"id":"saved"}` {
+		t.Errorf("a saved lookup is given as it is: %q", got)
+	}
+	// Nothing saved, another quality, or an address that is not an ID: yt-dlp runs.
+	fakeYtDlp(t, `echo live`)
+	other, otherEnv := useSavedStreams(cfg, Options{Quality: "480p"})
+	_ = other
+	for name, got := range map[string]string{
+		"another video":   run("https://www.youtube.com/watch?v=zzzzzzzzzzz", env),
+		"another quality": run("https://www.youtube.com/watch?v=abcdefghijk", otherEnv),
+		"a path":          run("https://www.youtube.com/watch?v=../../x", env),
+	} {
+		if got != "live" {
+			t.Errorf("%s: want yt-dlp to run, got %q", name, got)
+		}
+	}
+}
+
+func TestStartUsesTheSavedStreamsUnlessTurnedOff(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	for _, on := range []bool{true, false} {
+		out := fakeMPV(t)
+		cfg := config.Default()
+		cfg.MPV.Prefetch = on
+		p, err := Start([]media.Video{{ID: "video0001", Title: "One"}}, cfg, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = p.Wait()
+		data, _ := os.ReadFile(out)
+		if got := strings.Contains(string(data), "ytdl_hook-ytdl_path="); got != on {
+			t.Errorf("prefetch = %v but the script is used = %v", on, got)
+		}
 	}
 }
