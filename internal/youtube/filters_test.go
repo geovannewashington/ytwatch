@@ -1,6 +1,9 @@
 package youtube
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // The expected values are the "sp" parameters youtube.com itself uses for
 // each single filter.
@@ -9,20 +12,21 @@ func TestParamMatchesYouTubesOwnValues(t *testing.T) {
 		filters Filters
 		want    string
 	}{
-		"no filters":     {Filters{}, ""},
-		"videos only":    {Filters{Type: TypeVideos}, "EgIQAQ=="},
-		"Shorts only":    {Filters{Type: TypeShorts}, "EgIQCQ=="},
-		"playlists only": {Filters{Type: TypePlaylists}, "EgIQAw=="},
-		"channels only":  {Filters{Type: TypeChannels}, "EgIQAg=="},
-		"live":           {Filters{Type: TypeLive}, "EgQQAUAB"},
-		"under 4 min":    {Filters{Duration: 1}, "EgQQARgB"},
-		"4-20 min":       {Filters{Duration: 2}, "EgQQARgD"},
-		"over 20 min":    {Filters{Duration: 3}, "EgQQARgC"},
-		"today":          {Filters{Date: 1}, "EgQIAhAB"},
-		"this week":      {Filters{Date: 2}, "EgQIAxAB"},
-		"this month":     {Filters{Date: 3}, "EgQIBBAB"},
-		"this year":      {Filters{Date: 4}, "EgQIBRAB"},
-		"week and long":  {Filters{Date: 2, Duration: 3}, "EgYIAxABGAI="},
+		"no filters":       {Filters{}, ""},
+		"videos only":      {Filters{Type: TypeVideos}, "EgIQAQ=="},
+		"Shorts only":      {Filters{Type: TypeShorts}, "EgIQCQ=="},
+		"playlists only":   {Filters{Type: TypePlaylists}, "EgIQAw=="},
+		"channels only":    {Filters{Type: TypeChannels}, "EgIQAg=="},
+		"live":             {Filters{Type: TypeLive}, "EgQQAUAB"},
+		"under 4 min":      {Filters{Duration: 1}, "EgQQARgB"},
+		"4-20 min":         {Filters{Duration: 2}, "EgQQARgD"},
+		"over 20 min":      {Filters{Duration: 3}, "EgQQARgC"},
+		"today":            {Filters{Date: 1}, "EgQIAhAB"},
+		"this week":        {Filters{Date: 2}, "EgQIAxAB"},
+		"this month":       {Filters{Date: 3}, "EgQIBBAB"},
+		"this year":        {Filters{Date: 4}, "EgQIBRAB"},
+		"week and long":    {Filters{Date: 2, Duration: 3}, "EgYIAxABGAI="},
+		"Creative Commons": {Filters{License: 1}, "EgIwAQ=="},
 	} {
 		if got := tc.filters.Param(); got != tc.want {
 			t.Errorf("%s: Param() = %q, want %q", name, got, tc.want)
@@ -112,5 +116,20 @@ func TestChannelsIgnoreDurationAndDate(t *testing.T) {
 	}
 	if (Filters{Type: TypeShorts}).DurationIgnored() {
 		t.Error("Shorts have a length")
+	}
+}
+
+func TestOnlyVideosHaveALicense(t *testing.T) {
+	for _, kind := range []int{TypeShorts, TypePlaylists, TypeChannels} {
+		f := Filters{Type: kind, License: 1}
+		if !f.LicenseIgnored() || f.Param() != (Filters{Type: kind}).Param() || strings.Contains(f.Summary(), "Creative") {
+			t.Errorf("type %d should ignore the license: %q", kind, f.Param())
+		}
+	}
+	if (Filters{Type: TypeVideos, License: 1}).LicenseIgnored() {
+		t.Error("videos have a license")
+	}
+	if got := (Filters{License: 1}).Summary(); got != "Creative Commons" {
+		t.Errorf("Summary() = %q", got)
 	}
 }

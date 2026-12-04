@@ -121,6 +121,28 @@ type watchData struct {
 						// The owner of the video and the marks next to the
 						// name of the channel.
 						SecondaryInfo struct {
+							// Rows under the description, one of which is the
+							// license when it is not the standard one.
+							MetadataRows struct {
+								Container struct {
+									Rows []struct {
+										Row struct {
+											Contents []struct {
+												Runs []struct {
+													Text     string `json:"text"`
+													Endpoint struct {
+														Command struct {
+															Web struct {
+																URL string `json:"url"`
+															} `json:"webCommandMetadata"`
+														} `json:"commandMetadata"`
+													} `json:"navigationEndpoint"`
+												} `json:"runs"`
+											} `json:"contents"`
+										} `json:"metadataRowRenderer"`
+									} `json:"rows"`
+								} `json:"metadataRowContainerRenderer"`
+							} `json:"metadataRowContainer"`
 							Owner struct {
 								Renderer struct {
 									Badges []struct {
@@ -144,6 +166,26 @@ type watchData struct {
 			} `json:"results"`
 		} `json:"twoColumnWatchNextResults"`
 	} `json:"contents"`
+}
+
+// license is the Creative Commons license of the video, as the page words it,
+// or "". The page says the license of other videos nowhere. The row is found by
+// the address its text links to, because its title is in the language of the
+// page.
+func (d watchData) license() string {
+	for _, item := range d.Contents.TwoColumn.Results.Results.Contents {
+		for _, row := range item.SecondaryInfo.MetadataRows.Container.Rows {
+			for _, content := range row.Row.Contents {
+				for _, run := range content.Runs {
+					if strings.HasSuffix(run.Endpoint.Command.Web.URL, "/t/creative_commons") {
+						return run.Text
+					}
+				}
+			}
+		}
+	}
+
+	return ""
 }
 
 // viewers is the number of people watching now, or 0 when the page has none.
@@ -309,6 +351,7 @@ func parseWatchPage(page []byte, id string) (media.Video, error) {
 		video.ConcurrentViewers = data.viewers()
 	}
 
+	video.License = data.license()
 	video.ChatReplayToken = data.chatReplayToken()
 	video.ChannelVerified, video.ChannelArtist = data.channelBadges()
 	video.Heatmap = data.heatmap()

@@ -2420,7 +2420,7 @@ func (m *Model) previewMaxScroll() int {
 		return 0
 	}
 
-	description := strings.TrimSpace(v.Description)
+	description := descriptionText(v)
 	if description == "" {
 		return 0
 	}
@@ -3603,7 +3603,7 @@ func (m *Model) renderPreview(width, height int) string {
 			}
 		}
 
-		description := strings.TrimSpace(v.Description)
+		description := descriptionText(v)
 		if description == "" {
 			if v.IsChannel() && m.channelDescs[v.ID] == descAsked ||
 				!v.IsChannel() && !v.Detailed && !m.detailsFailed[v.ID] {
@@ -3621,8 +3621,18 @@ func (m *Model) renderPreview(width, height int) string {
 		maxScroll := max(0, len(descLines)-available)
 		scroll := min(max(0, m.previewScroll), maxScroll)
 
-		for _, line := range descLines[scroll:min(len(descLines), scroll+available)] {
-			lines = append(lines, descriptionStyle.Render(highlightLinkMarkers(truncate(line, width))))
+		licenseFrom := len(descLines)
+		if v.License != "" {
+			licenseFrom -= len(wrapDescription("License: "+v.License, width)) // it ends the text
+		}
+
+		for i := scroll; i < min(len(descLines), scroll+available); i++ {
+			line := truncate(descLines[i], width)
+			if i >= licenseFrom {
+				lines = append(lines, searchStyle.Render(line))
+			} else {
+				lines = append(lines, descriptionStyle.Render(highlightLinkMarkers(highlightHashtags(line))))
+			}
 		}
 	}
 
@@ -3686,6 +3696,7 @@ func (m *Model) renderFooter() string {
 	if len(m.downloading) > 0 {
 		tags = append(tags, fmt.Sprintf("⬇ %d", len(m.downloading)))
 	}
+
 	tags = append(tags, fmt.Sprintf("%d/%d", min(m.selected+1, len(m.items)), len(m.items)))
 
 	right := footerStyle.Render(strings.Join(tags, " · "))
@@ -3782,7 +3793,7 @@ func (m *Model) renderQuality() string {
 }
 
 // filterColumnWidth is the width of one column of the filter menu.
-const filterColumnWidth = 19
+const filterColumnWidth = 18
 
 // renderFilters draws the filter menu as one column per filter, like the
 // filter menu of youtube.com. The chosen option of each column is marked.
@@ -3832,6 +3843,8 @@ func (m *Model) renderFilters() string {
 		help = "Channels have no length or date, so this is ignored."
 	case m.filterCol == youtube.RowDate && m.filterDraft.DateIgnored():
 		help = "YouTube has no date filter for Shorts, so it is ignored."
+	case m.filterCol == youtube.RowLicense && m.filterDraft.LicenseIgnored():
+		help = "Only videos have a license, so this is ignored."
 	}
 
 	b.WriteString(metaStyle.Render(truncate(help, filterColumnWidth*len(columns))) + "\n")
@@ -3853,7 +3866,7 @@ func (m *Model) renderHelp() string {
 		{"s  gh", "Play from the start / open the history"},
 		{"Esc", "Back · quits on the main page"},
 		{"/  i  r", "Filter results (Esc clears) / edit search / repeat it"},
-		{"f", "Filters: type, duration, upload date"},
+		{"f", "Filters: type, duration, upload date, license"},
 		{"V", "Select several results · Enter plays, d downloads"},
 		{"d  a  Q", "Download / audio only / quality"},
 		{"u", "Undo a play or download (10 s) · Esc, Ctrl+C too"},
@@ -3934,6 +3947,19 @@ func highlightLinkMarkers(line string) string {
 	})
 }
 
+// hashtag is a # and a word with a letter in it, as YouTube reads one: "#1" is
+// not a hashtag. It starts a line or follows a space, so the # of a link
+// address is not one.
+var hashtag = regexp.MustCompile(`(^|\s)(#[\p{L}\p{N}_]*\p{L}[\p{L}\p{N}_]*)`)
+
+// highlightHashtags colours the hashtags of a line of a description.
+func highlightHashtags(line string) string {
+	return hashtag.ReplaceAllStringFunc(line, func(found string) string {
+		at := strings.IndexByte(found, '#')
+		return found[:at] + hashtagStyle.Render(found[at:])
+	})
+}
+
 var bareMarker = regexp.MustCompile(`^\[\d+\]$`)
 
 // joinLinkMarkers keeps a "[n]" marker and the link after it as one word, so
@@ -3952,6 +3978,20 @@ func joinLinkMarkers(words []string) []string {
 	}
 
 	return out
+}
+
+// descriptionText is the description of v, and its license at the end when it
+// is not the standard one, as youtube.com shows it.
+func descriptionText(v media.Video) string {
+	text := strings.TrimSpace(v.Description)
+	if v.License == "" {
+		return text
+	}
+	if text != "" {
+		text += "\n\n"
+	}
+
+	return text + "License: " + v.License
 }
 
 // wrapDescription wraps a description to width, keeping the line breaks and

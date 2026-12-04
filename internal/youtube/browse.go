@@ -459,12 +459,13 @@ func withPageBadges(
 	emit func(Event),
 ) func(Event) {
 	pages := make(chan map[string]pageBadge, 1)
+	fetch := fetchResultsPage // read here, not in the goroutine, which can outlive a test
 	go func() {
 		if start > 1 {
 			pages <- nil
 			return
 		}
-		pages <- fetchPageBadges(ctx, source, loc, parse)
+		pages <- fetchPageBadges(ctx, source, loc, fetch, parse)
 	}()
 
 	var badges map[string]pageBadge
@@ -494,6 +495,7 @@ func fetchPageBadges(
 	ctx context.Context,
 	source string,
 	loc locale.Locale,
+	fetch func(context.Context, string, locale.Locale) ([]byte, error),
 	parse func([]byte) map[string]pageBadge,
 ) map[string]pageBadge {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second) // it holds back the first result
@@ -503,7 +505,7 @@ func fetchPageBadges(
 	if params := loc.PageParams(); params != "" {
 		pageURL += "&" + params
 	}
-	page, err := fetchResultsPage(ctx, pageURL, loc)
+	page, err := fetch(ctx, pageURL, loc)
 	if err != nil {
 		return nil
 	}

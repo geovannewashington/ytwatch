@@ -376,6 +376,46 @@ func TestParseWatchPageReadsTheChannelBadges(t *testing.T) {
 	}
 }
 
+func TestParseWatchPageReadsTheCreativeCommonsLicense(t *testing.T) {
+	row := func(title, text, url string) map[string]any {
+		return map[string]any{"metadataRowRenderer": map[string]any{
+			"title": map[string]any{"runs": []any{map[string]any{"text": title}}},
+			"contents": []any{map[string]any{"runs": []any{map[string]any{
+				"text":               text,
+				"navigationEndpoint": map[string]any{"commandMetadata": map[string]any{"webCommandMetadata": map[string]any{"url": url}}},
+			}}}},
+		}}
+	}
+	data := func(rows ...any) map[string]any {
+		return map[string]any{"contents": map[string]any{"twoColumnWatchNextResults": map[string]any{
+			"results": map[string]any{"results": map[string]any{"contents": []any{
+				map[string]any{"videoSecondaryInfoRenderer": map[string]any{
+					"metadataRowContainer": map[string]any{"metadataRowContainerRenderer": map[string]any{"rows": rows}},
+				}},
+			}}},
+		}}}
+	}
+
+	for name, tc := range map[string]struct {
+		data map[string]any
+		want string
+	}{
+		"creative commons": {data(row("License", "Creative Commons Attribution license (reuse allowed)", "https://www.youtube.com/t/creative_commons")), "Creative Commons Attribution license (reuse allowed)"},
+		"another language": {data(row("Licença", "Licença Creative Commons", "https://www.youtube.com/t/creative_commons")), "Licença Creative Commons"},
+		"another row":      {data(row("Music", "A song", "https://www.youtube.com/results?search_query=a")), ""},
+		"no rows":          {data(), ""},
+		"no data":          {nil, ""},
+	} {
+		video, err := parseWatchPage(watchPage(t, recordingPlayer("abcdefghijk"), tc.data), "abcdefghijk")
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if video.License != tc.want {
+			t.Errorf("%s: license = %q, want %q", name, video.License, tc.want)
+		}
+	}
+}
+
 // markersData is the part of ytInitialData that holds lists of markers: the
 // "most replayed" graph, or the chapters.
 func markersData(kind string, scores ...float64) map[string]any {

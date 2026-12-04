@@ -2943,3 +2943,34 @@ func TestAPastedPlaylistLinkShowsThePlaylistInTheSearchLine(t *testing.T) {
 		t.Errorf("note = %q", got)
 	}
 }
+
+func TestTheLicenseEndsTheDescription(t *testing.T) {
+	v := media.Video{Description: "  A song.  ", License: "Creative Commons Attribution license (reuse allowed)"}
+	if got, want := descriptionText(v), "A song.\n\nLicense: Creative Commons Attribution license (reuse allowed)"; got != want {
+		t.Errorf("description = %q, want %q", got, want)
+	}
+	if got := descriptionText(media.Video{Description: "A song."}); got != "A song." {
+		t.Errorf("the standard license is not shown: %q", got)
+	}
+	if got := descriptionText(media.Video{License: "CC"}); got != "License: CC" {
+		t.Errorf("a license without a description: %q", got)
+	}
+}
+
+func TestHashtagsAreColouredInADescription(t *testing.T) {
+	old := hashtagStyle
+	t.Cleanup(func() { hashtagStyle = old })
+	hashtagStyle = lipgloss.NewStyle().SetString("").Transform(func(s string) string { return "<" + s + ">" })
+
+	for line, want := range map[string]string{
+		"#lofi #Música_2024 chill":    "<#lofi> <#Música_2024> chill",
+		"top #1 hit":                  "top #1 hit",
+		"see https://example.com/a#b": "see https://example.com/a#b",
+		"not#a tag":                   "not#a tag",
+		"#música":                     "<#música>",
+	} {
+		if got := highlightHashtags(line); got != want {
+			t.Errorf("highlightHashtags(%q) = %q, want %q", line, got, want)
+		}
+	}
+}

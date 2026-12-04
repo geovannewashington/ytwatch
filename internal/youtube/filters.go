@@ -14,6 +14,7 @@ type Filters struct {
 	Type     int
 	Duration int
 	Date     int
+	License  int
 }
 
 // Row is one line of the filter menu.
@@ -42,6 +43,11 @@ var Rows = []Row{
 		[]string{"Any", "Today", "This week", "This month", "This year"},
 		"When the video was published.",
 	},
+	{
+		"License",
+		[]string{"Any", "Creative Commons"},
+		"Creative Commons videos can be reused, for example in your own videos.",
+	},
 }
 
 // Row indexes, for use with Get and Set.
@@ -49,6 +55,7 @@ const (
 	RowType = iota
 	RowDuration
 	RowDate
+	RowLicense
 )
 
 // Options of the Type row.
@@ -63,7 +70,7 @@ const (
 
 // Get returns the selected option of a row.
 func (f Filters) Get(row int) int {
-	return [...]int{f.Type, f.Duration, f.Date}[row]
+	return [...]int{f.Type, f.Duration, f.Date, f.License}[row]
 }
 
 // Set selects an option of a row, wrapping around the row's options.
@@ -77,13 +84,19 @@ func (f *Filters) Set(row, option int) {
 		f.Duration = option
 	case RowDate:
 		f.Date = option
+	case RowLicense:
+		f.License = option
 	}
 }
 
 // Applied returns the filters YouTube can apply. It has no upload date filter
 // for Shorts: a search for Shorts with a date finds nothing, so the date is
-// left out. Channels have neither a length nor a date.
+// left out. Channels have neither a length nor a date, and only videos have a
+// license.
 func (f Filters) Applied() Filters {
+	if f.LicenseIgnored() {
+		f.License = 0
+	}
 	if f.Type == TypeShorts || f.Type == TypeChannels {
 		f.Date = 0
 	}
@@ -98,6 +111,11 @@ func (f Filters) DateIgnored() bool { return f.Type == TypeShorts || f.Type == T
 
 // DurationIgnored reports whether the duration has no effect with this type.
 func (f Filters) DurationIgnored() bool { return f.Type == TypeChannels }
+
+// LicenseIgnored reports whether the license has no effect with this type.
+func (f Filters) LicenseIgnored() bool {
+	return f.Type == TypeShorts || f.Type == TypePlaylists || f.Type == TypeChannels
+}
 
 // Active reports whether any filter differs from the default.
 func (f Filters) Active() bool { return f != Filters{} }
@@ -146,6 +164,9 @@ func (f Filters) Param() string {
 	}
 	if code := durationCodes[f.Duration]; code != 0 {
 		inner = append(inner, 0x18, code) // field 3: duration
+	}
+	if f.License != 0 {
+		inner = append(inner, 0x30, 1) // field 6: Creative Commons
 	}
 	if f.Type == TypeLive {
 		inner = append(inner, 0x40, 1) // field 8: live

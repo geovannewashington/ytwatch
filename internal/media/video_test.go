@@ -331,3 +331,13 @@ func TestChannelPageOfAVideo(t *testing.T) {
 		t.Error("SubscribersText is wrong")
 	}
 }
+
+func TestMergeDetailsKeepsTheLicense(t *testing.T) {
+	merged := MergeDetails(Video{ID: "abcdefghijk"}, Video{License: "Creative Commons Attribution license (reuse allowed)"})
+	if merged.License == "" {
+		t.Error("the license of the details is lost")
+	}
+	if kept := MergeDetails(merged, Video{}); kept.License != merged.License {
+		t.Error("details without a license must not remove it")
+	}
+}

@@ -39,6 +39,9 @@ type Video struct {
 	// listed from and its owner's @handle.
 	PlaylistTitle   string `json:"playlist_title"`
 	PlaylistOwnerID string `json:"playlist_uploader_id"`
+	// License is the license of the video when it is not the standard one, such
+	// as "Creative Commons Attribution license (reuse allowed)".
+	License string `json:"license"`
 	// PlaylistType tells a course or a podcast from a plain playlist. It is
 	// not in yt-dlp's data: ytwatch learns it from the page or tab it listed.
 	PlaylistType string `json:"-"`
@@ -573,6 +576,9 @@ func MergeDetails(base, details Video) Video {
 	}
 	if details.Uploader != "" {
 		base.Uploader = details.Uploader
+	}
+	if details.License != "" {
+		base.License = details.License
 	}
 	if details.Duration > 0 {
 		base.Duration = details.Duration

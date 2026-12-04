@@ -26,6 +26,7 @@ var (
 	normalTitleStyle   lipgloss.Style
 	metaStyle          lipgloss.Style
 	descriptionStyle   lipgloss.Style
+	hashtagStyle       lipgloss.Style
 	liveBadgeStyle     lipgloss.Style
 	progressStyle      lipgloss.Style
 	shortBadgeStyle    lipgloss.Style
@@ -68,6 +69,7 @@ func ApplyTheme(t theme.Theme) {
 	normalTitleStyle = lipgloss.NewStyle()
 	metaStyle = plain(muted)
 	descriptionStyle = lipgloss.NewStyle()
+	hashtagStyle = plain(accent)
 	liveBadgeStyle = plain(color("live"))
 	progressStyle = plain(color("live"))
 	shortBadgeStyle = plain(color("short"))
