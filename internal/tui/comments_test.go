@@ -1,0 +1,201 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/geovannewashington/ytwatch/internal/media"
+	"github.com/geovannewashington/ytwatch/internal/youtube"
+)
+
+func commentsModel(t *testing.T) *Model {
+	t.Helper()
+	m := New("test")
+	m.width, m.height = 140, 40
+	m.items = []media.Video{{ID: "video0001", Title: "Result One"}, {ID: "video0002", Title: "Result Two"}}
+	m.handleKey(runeKey('C'))
+	m.applyComments(commentsMsg{id: "video0001", wanted: youtube.CommentPage, items: []youtube.Comment{
+		{ID: "c1", Author: "@fan", Text: "First!\nSecond line", When: "2 days ago", Likes: 1500, Pinned: true, Parent: "root"},
+		{ID: "c2", Author: "@maker", Text: "Thanks", Uploader: true, Parent: "root"},
+	}})
+
+	return m
+}
+
+func TestCommentsTakeThePlaceOfTheListAndEscBringsItBack(t *testing.T) {
+	m := New("test")
+	m.width, m.height = 140, 40
+	m.items = []media.Video{{ID: "video0001", Title: "Result One"}}
+
+	if cmd := m.handleKey(runeKey('C')); cmd == nil || !m.showComments || !m.comments.loading {
+		t.Fatalf("C should start reading the comments: open = %v, %+v", m.showComments, m.comments)
+	}
+	out := m.View()
+	if !strings.Contains(out, "COMMENTS") || !strings.Contains(out, "Loading comments...") || !strings.Contains(out, "PREVIEW") || !strings.Contains(out, "DESCRIPTION") {
+		t.Errorf("the comments replace the list and the preview stays:\n%s", out)
+	}
+
+	m = commentsModel(t)
+	out = m.View()
+	for _, want := range []string{"Result One", "@fan", "2 days ago", "♥ 1.5K", "pinned", "First!", "Second line", "(creator)", "2 comments"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("comments are missing %q:\n%s", want, out)
+		}
+	}
+
+	m.commentsKey(tea.KeyMsg{Type: tea.KeyEsc})
+	if m.showComments || !strings.Contains(m.View(), "PREVIEW") {
+		t.Fatal("Esc should close the comments and bring the preview back")
+	}
+	if cmd := m.handleKey(runeKey('C')); cmd != nil || !m.showComments || len(m.comments.threads) != 2 {
+		t.Error("opening them again should show what was read, without reading again")
+	}
+}
+
+func TestRepliesAreFoldedUntilTheyAreOpened(t *testing.T) {
+	m := commentsModel(t)
+	cmd := m.applyReplies(repliesMsg{id: "video0001", parents: 2, replies: map[string][]youtube.Comment{
+		"c1": {{ID: "c1.1", Author: "@r1", Text: "reply one", Parent: "c1"}, {ID: "c1.2", Author: "@r2", Text: "reply two", Parent: "c1"}},
+	}})
+	if cmd != nil {
+		t.Error("replies were read for every comment, so nothing more is asked")
+	}
+
+	out := m.View()
+	if !strings.Contains(out, "▸ 2 replies") || strings.Contains(out, "reply one") {
+		t.Fatalf("replies are folded at first:\n%s", out)
+	}
+
+	m.commentsKey(tea.KeyMsg{Type: tea.KeyEnter})
+	out = m.View()
+	if !strings.Contains(out, "▾ 2 replies") || !strings.Contains(out, "reply one") || !strings.Contains(out, "reply two") {
+		t.Fatalf("Enter opens the replies:\n%s", out)
+	}
+
+	// j moves into the replies, and Enter there folds the thread and returns to its top.
+	m.commentsKey(runeKey('j'))
+	if m.comments.cursor != (commentRow{0, 0}) {
+		t.Fatalf("cursor = %+v, want the first reply", m.comments.cursor)
+	}
+	m.commentsKey(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.comments.cursor != (commentRow{0, -1}) || strings.Contains(m.View(), "reply one") {
+		t.Fatalf("Enter folds the thread: cursor = %+v", m.comments.cursor)
+	}
+
+	// e opens every thread and E closes them all.
+	m.commentsKey(runeKey('e'))
+	if !strings.Contains(m.View(), "reply two") {
+		t.Error("e opens all threads")
+	}
+	m.commentsKey(runeKey('E'))
+	if strings.Contains(m.View(), "reply two") {
+		t.Error("E folds all threads")
+	}
+
+	// A comment without replies has nothing to open.
+	m.commentsKey(runeKey('j'))
+	m.commentsKey(tea.KeyMsg{Type: tea.KeyEnter})
+	if len(m.comments.unfolded) != 0 {
+		t.Errorf("unfolded = %v", m.comments.unfolded)
+	}
+}
+
+func TestMoreCommentsAreReadWhenTheEndIsNear(t *testing.T) {
+	m := commentsModel(t)
+	m.comments.done = false
+
+	// Two comments are loaded and the cursor is on the first: near the end.
+	if cmd := m.commentsKey(runeKey('j')); cmd == nil || !m.comments.loading || m.comments.wanted != 2*youtube.CommentPage {
+		t.Fatalf("the next page should be asked for: loading = %v, wanted = %d", m.comments.loading, m.comments.wanted)
+	}
+	// While it is read, no second read starts.
+	if cmd := m.commentsKey(runeKey('k')); cmd != nil {
+		t.Error("only one page is read at a time")
+	}
+
+	// The page comes: new comments are added after the ones shown, in place.
+	items := []youtube.Comment{{ID: "c1", Parent: "root"}, {ID: "c2", Parent: "root"}}
+	for i := 3; i <= 40; i++ {
+		items = append(items, youtube.Comment{ID: fmt.Sprintf("c%d", i), Author: "@x", Text: "more", Parent: "root"})
+	}
+	m.applyComments(commentsMsg{id: "video0001", wanted: 2 * youtube.CommentPage, items: items})
+	if len(m.comments.threads) != 40 || m.comments.threads[0].ID != "c1" || m.comments.loading || m.comments.done {
+		t.Errorf("threads = %d, loading = %v, done = %v", len(m.comments.threads), m.comments.loading, m.comments.done)
+	}
+
+	// A page with fewer than asked is the last.
+	m.comments.wanted = 3 * youtube.CommentPage
+	m.applyComments(commentsMsg{id: "video0001", wanted: 3 * youtube.CommentPage, items: items})
+	if !m.comments.done {
+		t.Error("fewer comments than asked mean there are no more")
+	}
+}
+
+func TestCommentsAreNotForPlaylistsOrChannels(t *testing.T) {
+	m := New("test")
+	m.items = []media.Video{{ID: "PLplaylist0001", Title: "List", URL: "https://www.youtube.com/playlist?list=PLplaylist0001"}}
+	if cmd := m.handleKey(runeKey('C')); cmd != nil || m.showComments || !strings.Contains(m.status, "videos") {
+		t.Errorf("status = %q, open = %v", m.status, m.showComments)
+	}
+}
+
+func TestACommentCannotSendTerminalCommands(t *testing.T) {
+	m := commentsModel(t)
+	m.comments.threads = []thread{{Comment: youtube.Comment{
+		ID: "c9", Author: "\x1b[2Jevil", Text: "hello \x1b]0;pwned\x07 \x1b[31mred\x1b[0m world", When: "\x1b[H1 day ago", Parent: "root",
+	}}}
+	m.comments.cursor = commentRow{0, -1}
+	if out := m.View(); strings.ContainsRune(out, '\x1b') || strings.ContainsRune(out, '\x07') {
+		t.Errorf("an escape sequence of a comment reaches the terminal: %q", out)
+	}
+}
+
+func TestAnAnswerForAnotherVideoIsIgnored(t *testing.T) {
+	m := commentsModel(t)
+	m.applyComments(commentsMsg{id: "video0002", items: []youtube.Comment{{ID: "x", Parent: "root"}}})
+	if len(m.comments.threads) != 2 {
+		t.Error("the answer for another video must be ignored")
+	}
+}
+
+// commentsKey sends a key the way Update does and returns its command.
+func (m *Model) commentsKey(msg tea.KeyMsg) tea.Cmd {
+	_, cmd := m.Update(msg)
+
+	return cmd
+}
+
+func TestTheCommentsAndThePreviewShareTheKeyboardByFocus(t *testing.T) {
+	m := commentsModel(t)
+	for _, key := range []rune{'?', 'i', '/', 'o'} {
+		m.commentsKey(runeKey(key))
+		if m.showHelp || m.searchMode || !m.showComments {
+			t.Fatalf("%q must not reach the list while comments are open", key)
+		}
+	}
+
+	// l goes to the preview, where j scrolls it and the comments stay put.
+	m.commentsKey(runeKey('l'))
+	if m.focus != previewPane {
+		t.Fatal("l should focus the preview")
+	}
+	before := m.comments.cursor
+	m.commentsKey(runeKey('j'))
+	m.commentsKey(runeKey('n')) // would move the selection in the list
+	if m.comments.cursor != before || m.selectedID() != "video0001" {
+		t.Error("only scrolling works while the preview is focused")
+	}
+
+	m.commentsKey(tea.KeyMsg{Type: tea.KeyTab})
+	if m.focus != resultsPane {
+		t.Error("Tab should switch back to the comments")
+	}
+	m.commentsKey(runeKey('l'))
+	m.commentsKey(runeKey('h'))
+	if m.focus != resultsPane {
+		t.Error("h should focus the comments")
+	}
+}

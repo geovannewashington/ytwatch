@@ -1,0 +1,510 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/geovannewashington/ytwatch/internal/media"
+	"github.com/geovannewashington/ytwatch/internal/youtube"
+)
+
+// The comments of a video take the place of the preview while they are open.
+// Comments are read a page at a time, when the end of the list is near, and the
+// replies of a comment come after it and are folded until they are opened.
+
+// thread is a top comment and its replies.
+type thread struct {
+	youtube.Comment
+	replies []youtube.Comment
+}
+
+// commentRow is a comment on screen: the thread it is in, and which reply it
+// is, or -1 for the top comment itself.
+type commentRow struct{ thread, reply int }
+
+// commentsView is the comments of one video.
+type commentsView struct {
+	id, title string
+	threads   []thread
+	wanted    int  // the top comments asked for so far
+	loading   bool // a read of top comments is running
+	done      bool // the last read had fewer than asked: there are no more
+	err       string
+
+	repliesBusy   bool // a read of replies is running
+	repliesFor    int  // for how many top comments replies were read, or are being read
+	repliesFailed bool
+
+	unfolded map[string]bool // threads whose replies are shown, by comment ID
+	cursor   commentRow
+	top      commentRow // the first comment on screen
+}
+
+// commentsMsg is the answer of a read of top comments.
+type commentsMsg struct {
+	id     string
+	wanted int
+	items  []youtube.Comment
+	err    error
+}
+
+// repliesMsg is the answer of a read of replies.
+type repliesMsg struct {
+	id      string
+	parents int
+	replies map[string][]youtube.Comment
+	err     error
+}
+
+// menuOpen reports whether a menu or the comments cover the preview, which
+// draws on top of the terminal and must not be shown then.
+func (m *Model) menuOpen() bool {
+	return m.showHelp || m.showFilters || m.showQuality || m.showComments
+}
+
+// rows lists the comments that are on screen: every top comment, and the
+// replies of the threads that are open.
+func (c *commentsView) rows() []commentRow {
+	var rows []commentRow
+	for i, t := range c.threads {
+		rows = append(rows, commentRow{i, -1})
+		if c.unfolded[t.ID] {
+			for j := range t.replies {
+				rows = append(rows, commentRow{i, j})
+			}
+		}
+	}
+
+	return rows
+}
+
+func (c *commentsView) comment(r commentRow) youtube.Comment {
+	if r.reply < 0 {
+		return c.threads[r.thread].Comment
+	}
+
+	return c.threads[r.thread].replies[r.reply]
+}
+
+func indexOf(rows []commentRow, r commentRow) int {
+	for i, row := range rows {
+		if row == r {
+			return i
+		}
+	}
+
+	return -1
+}
+
+// openComments shows the comments of the selected video in place of the
+// list, beside the preview. They are read once per video, so opening them again is instant.
+func (m *Model) openComments() tea.Cmd {
+	v, ok := m.selectedVideo()
+	switch {
+	case !ok:
+		m.status = "No result selected"
+		return nil
+	case v.IsPlaylist() || v.IsChannel() || !v.HasVideoID():
+		m.status = "Comments are for videos" + noteMark + "Enter on a playlist or a channel opens it"
+		return nil
+	case m.width < minWidth:
+		return nil
+	}
+
+	m.showComments = true
+	m.focus = resultsPane
+	if m.comments.id == v.ID && (len(m.comments.threads) > 0 || m.comments.loading) {
+		return nil
+	}
+
+	m.comments = commentsView{id: v.ID, title: displayTitle(v), wanted: youtube.CommentPage, loading: true, unfolded: map[string]bool{}}
+
+	return m.readComments(youtube.CommentPage)
+}
+
+func (m *Model) readComments(parents int) tea.Cmd {
+	ctx, id, loc := m.ctx, m.comments.id, m.locale()
+
+	return func() tea.Msg {
+		items, err := youtube.FetchComments(ctx, id, loc, parents)
+		return commentsMsg{id: id, wanted: parents, items: items, err: err}
+	}
+}
+
+func (m *Model) readReplies(parents int) tea.Cmd {
+	m.comments.repliesBusy, m.comments.repliesFor = true, parents
+	ctx, id, loc := m.ctx, m.comments.id, m.locale()
+
+	return func() tea.Msg {
+		replies, err := youtube.FetchReplies(ctx, id, loc, parents)
+		return repliesMsg{id: id, parents: parents, replies: replies, err: err}
+	}
+}
+
+// moreReplies reads the replies of the comments that have not got theirs, up
+// to the limit, one read at a time.
+func (m *Model) moreReplies() tea.Cmd {
+	c := &m.comments
+	if want := min(len(c.threads), youtube.MaxReplyThreads); !c.repliesBusy && !c.repliesFailed && c.repliesFor < want {
+		return m.readReplies(want)
+	}
+
+	return nil
+}
+
+// applyComments adds the top comments that came, and goes on to their replies.
+// An answer for another video, which was asked for before, is dropped.
+func (m *Model) applyComments(msg commentsMsg) tea.Cmd {
+	c := &m.comments
+	if msg.id != c.id {
+		return nil
+	}
+
+	c.loading = false
+	if msg.err != nil {
+		if !errors.Is(msg.err, context.Canceled) {
+			c.err = clean(msg.err.Error())
+		}
+
+		return nil
+	}
+
+	c.err = ""
+	known := map[string]bool{}
+	for _, t := range c.threads {
+		known[t.ID] = true
+	}
+	for _, item := range msg.items {
+		if !known[item.ID] {
+			c.threads = append(c.threads, thread{Comment: item})
+		}
+	}
+	c.done = len(msg.items) < msg.wanted
+
+	return m.moreReplies()
+}
+
+// applyReplies puts the replies that came under their comments.
+func (m *Model) applyReplies(msg repliesMsg) tea.Cmd {
+	c := &m.comments
+	if msg.id != c.id {
+		return nil
+	}
+
+	c.repliesBusy = false
+	if msg.err != nil {
+		c.repliesFailed = !errors.Is(msg.err, context.Canceled)
+		return nil
+	}
+
+	for i := range c.threads {
+		if replies, ok := msg.replies[c.threads[i].ID]; ok {
+			c.threads[i].replies = replies
+		}
+	}
+
+	return m.moreReplies()
+}
+
+// moreComments reads the next page when the cursor is near the end of what was
+// read, which is how all the comments can be reached without reading them at
+// once.
+func (m *Model) moreComments() tea.Cmd {
+	c := &m.comments
+	if c.loading || c.done || c.err != "" || len(c.threads) == 0 {
+		return nil // after an error the user asks again, with r
+	}
+
+	rows := c.rows()
+	if indexOf(rows, c.cursor) < len(rows)-3 {
+		return nil
+	}
+
+	c.loading = true
+	c.err = ""
+	c.wanted += youtube.CommentPage
+
+	return m.readComments(c.wanted)
+}
+
+// handleCommentsKey moves through the comments, folds and opens them, or
+// closes them.
+func (m *Model) handleCommentsKey(msg tea.KeyMsg) tea.Cmd {
+	c := &m.comments
+	rows := c.rows()
+	at := max(indexOf(rows, c.cursor), 0)
+	page := max(1, m.commentsRows()/2)
+
+	move := func(to int) {
+		if len(rows) > 0 {
+			c.cursor = rows[min(max(to, 0), len(rows)-1)]
+		}
+	}
+
+	key := msg.String()
+	switch key {
+	case "esc", "q", "C", "shift+c":
+		m.showComments = false
+		m.focus = resultsPane
+
+		return nil
+	case "h", "left", "l", "right", "tab":
+		if m.width >= wideWidth { // two panes: switch between them
+			m.focus = map[paneFocus]paneFocus{resultsPane: previewPane, previewPane: resultsPane}[m.focus]
+		}
+
+		return nil
+	}
+
+	// With the preview focused, only the keys that scroll it work.
+	if m.focus == previewPane {
+		if previewScrollKeys[key] {
+			return m.handleKey(msg)
+		}
+
+		return nil
+	}
+
+	switch key {
+	case "j", "down", "ctrl+n":
+		move(at + 1)
+	case "k", "up", "ctrl+p":
+		move(at - 1)
+	case "ctrl+d", "pgdown":
+		move(at + page)
+	case "ctrl+u", "pgup":
+		move(at - page)
+	case "g", "home":
+		move(0)
+	case "G", "end":
+		move(len(rows) - 1)
+	case "enter", " ":
+		m.toggleThread()
+	case "e":
+		for _, t := range c.threads {
+			if len(t.replies) > 0 {
+				c.unfolded[t.ID] = true
+			}
+		}
+	case "E":
+		clear(c.unfolded)
+		c.cursor.reply = -1
+	case "r":
+		if c.err != "" && !c.loading {
+			c.err, c.loading = "", true
+
+			return m.readComments(c.wanted)
+		}
+	}
+
+	return m.moreComments()
+}
+
+// toggleThread opens the replies of the thread under the cursor, or closes
+// them when they are open.
+func (m *Model) toggleThread() {
+	c := &m.comments
+	if len(c.threads) == 0 {
+		return
+	}
+
+	t := c.threads[c.cursor.thread]
+	switch {
+	case len(t.replies) == 0:
+		return
+	case c.unfolded[t.ID]:
+		m.foldThread()
+	default:
+		c.unfolded[t.ID] = true
+	}
+}
+
+// foldThread closes the replies of the thread under the cursor, and moves the
+// cursor to its top comment, which stays.
+func (m *Model) foldThread() {
+	c := &m.comments
+	if len(c.threads) == 0 {
+		return
+	}
+
+	delete(c.unfolded, c.threads[c.cursor.thread].ID)
+	c.cursor.reply = -1
+}
+
+// commentsRows is how many rows of text the comments pane has.
+func (m *Model) commentsRows() int {
+	return max(3, m.bodyHeight()-3)
+}
+
+// commentBlock draws a comment: a line about it, its text, and a gap when it
+// ends a thread. Comments come from anyone, so everything is cleaned of what a
+// terminal would act on.
+func (c *commentsView) commentBlock(r commentRow, width int) []string {
+	t := c.threads[r.thread]
+	comment := c.comment(r)
+	selected := r == c.cursor
+
+	// Replies are indented under their comment; the cursor takes the place of
+	// the first two spaces of the indent.
+	indent := "  "
+	if r.reply >= 0 {
+		indent = "      "
+	}
+	prefix := indent
+	if selected {
+		prefix = indent[:len(indent)-2] + "> "
+	}
+	width -= len(indent)
+
+	author := clean(comment.Author)
+	switch {
+	case comment.Uploader:
+		author = searchStyle.Render(author) + metaStyle.Render(" (creator)")
+	case selected:
+		author = selectedTitleStyle.Render(author)
+	default:
+		author = playlistBadgeStyle.Render(author)
+	}
+
+	head := []string{author}
+	if comment.When != "" {
+		head = append(head, metaStyle.Render(clean(comment.When)))
+	}
+	if comment.Likes > 0 {
+		head = append(head, metaStyle.Render("♥ "+media.CompactCount(comment.Likes)))
+	}
+	if comment.Pinned {
+		head = append(head, searchStyle.Render("pinned"))
+	}
+
+	lines := []string{prefix + strings.Join(head, metaStyle.Render(" · "))}
+	for _, line := range wrapDescription(comment.Text, max(8, width)) {
+		lines = append(lines, indent+descriptionStyle.Render(line))
+	}
+
+	if r.reply < 0 && len(t.replies) > 0 {
+		count := strconv.Itoa(len(t.replies))
+		if len(t.replies) >= youtube.RepliesPerThread {
+			count += "+"
+		}
+		mark := "▸ "
+		if c.unfolded[t.ID] {
+			mark = "▾ "
+		}
+		lines = append(lines, indent+searchStyle.Render(mark+count+" "+pluralWord(len(t.replies), "reply", "replies")))
+	}
+
+	// A blank line ends a thread.
+	if r.reply == len(t.replies)-1 && c.unfolded[t.ID] || r.reply < 0 && !c.unfolded[t.ID] || r.reply < 0 && len(t.replies) == 0 {
+		lines = append(lines, "")
+	}
+
+	return lines
+}
+
+func pluralWord(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+
+	return many
+}
+
+// renderComments draws the comments in the area of the preview.
+func (m *Model) renderComments(width, height int) string {
+	c := &m.comments
+	width = max(12, width)
+
+	info := []string{fmt.Sprintf("%d comments", len(c.threads))}
+	switch {
+	case c.err != "":
+		info = []string{errorStyle.Render(truncate(c.err, max(4, width-12))) + metaStyle.Render(" · r retries")}
+	case c.loading:
+		info = append(info, "loading...")
+	case c.done:
+		info = append(info, "all loaded")
+	}
+	if c.repliesBusy {
+		info = append(info, "loading replies...")
+	}
+
+	lines := []string{
+		panelTitleStyle.Render("COMMENTS") + metaStyle.Render(" · "+truncate(c.title, max(4, width-12))),
+		metaStyle.Render(truncate(strings.Join(info, " · "), width)),
+		"",
+	}
+
+	room := max(1, height-len(lines)-1)
+	rows := c.rows()
+	switch {
+	case len(c.threads) == 0 && c.loading:
+		lines = append(lines, "", metaStyle.Render("Loading comments..."))
+	case len(c.threads) == 0 && c.err == "":
+		lines = append(lines, "", metaStyle.Render("No comments: there are none, or the video has them turned off."))
+	case len(rows) > 0:
+		if indexOf(rows, c.cursor) < 0 {
+			c.cursor = rows[0]
+		}
+		lines = append(lines, c.visibleLines(rows, width, room)...)
+	}
+
+	if len(lines) > height-1 {
+		lines = lines[:height-1]
+	}
+	for len(lines) < height-1 {
+		lines = append(lines, "")
+	}
+
+	return strings.Join(append(lines, helpStyle.Render(truncate("j/k move · Enter fold · e/E all · h/l panel · Esc close", width))), "\n")
+}
+
+// visibleLines are the comments from the first one on screen, which moves down
+// just enough to keep the cursor in view.
+func (c *commentsView) visibleLines(rows []commentRow, width, room int) []string {
+	cursor := indexOf(rows, c.cursor)
+	top := indexOf(rows, c.top)
+	if top < 0 || top > cursor {
+		top = cursor
+	}
+
+	blocks := map[int][]string{}
+	block := func(i int) []string {
+		if _, ok := blocks[i]; !ok {
+			blocks[i] = c.commentBlock(rows[i], width)
+		}
+
+		return blocks[i]
+	}
+
+	for top < cursor {
+		total := 0
+		for i := top; i <= cursor; i++ {
+			total += len(block(i))
+		}
+		if total <= room {
+			break
+		}
+		top++
+	}
+	c.top = rows[top]
+
+	var lines []string
+	for i := top; i < len(rows) && len(lines) < room; i++ {
+		lines = append(lines, block(i)...)
+	}
+
+	return lines[:min(len(lines), room)]
+}
+
+// previewScrollKeys are the keys that still work while the comments are open
+// and the preview has the focus: they only scroll the preview.
+var previewScrollKeys = map[string]bool{
+	"j": true, "k": true, "up": true, "down": true, "ctrl+n": true, "ctrl+p": true,
+	"pgup": true, "pgdown": true, "ctrl+u": true, "ctrl+d": true, "ctrl+f": true, "ctrl+b": true,
+	"G": true, "end": true, "home": true,
+}

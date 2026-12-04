@@ -212,6 +212,8 @@ type Model struct {
 	showFilters  bool
 	quality      string // see package quality
 	showQuality  bool
+	showComments bool
+	comments     commentsView
 	visual       bool            // a line selection is active (V)
 	parents      []resultsState  // the results to go back to from an open playlist
 	listTitle    string          // title of the open playlist, empty for search results
@@ -1037,7 +1039,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.keepSelectionVisible()
 		m.scrollPreview(0)
 
-		if m.width < wideWidth || m.height < minHeight || m.showHelp || m.showFilters || m.showQuality {
+		if m.width < wideWidth || m.height < minHeight || m.menuOpen() {
 			m.overlay.Remove()
 			return m, nil
 		}
@@ -1063,6 +1065,12 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		cmds = append(cmds, m.loadChannelDescription())
 		return m, tea.Batch(cmds...)
+
+	case commentsMsg:
+		return m, m.applyComments(msg)
+
+	case repliesMsg:
+		return m, m.applyReplies(msg)
 
 	case channelInfoMsg:
 		return m, m.applyChannelInfo(msg)
@@ -1301,6 +1309,12 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.showQuality {
 			m.handleQualityKey(msg)
 			return m, nil
+		}
+
+		// The comments own the keyboard until they are closed, so no other
+		// command can change the list under them.
+		if m.showComments {
+			return m, m.handleCommentsKey(msg)
 		}
 
 		cmd := m.handleKey(msg)
@@ -1756,6 +1770,9 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 	case "f":
 		m.openFilters()
 		return nil
+
+	case "C", "shift+c":
+		return m.openComments()
 
 	case "Q", "shift+q":
 		m.showQuality = true
@@ -2640,7 +2657,7 @@ func (m *Model) redrawThumbnail() {
 	if m.output.Mode != preview.ModeUeberzug {
 		return
 	}
-	if m.width < wideWidth || m.height < minHeight || m.showHelp || m.showFilters || m.showQuality {
+	if m.width < wideWidth || m.height < minHeight || m.menuOpen() {
 		return
 	}
 	m.overlay.Invalidate()
@@ -3189,6 +3206,10 @@ func (m *Model) renderBody() string {
 
 	if m.width < wideWidth {
 		content := m.renderResultLines(resultsWidth, height)
+		if m.showComments {
+			content = m.renderComments(resultsWidth, height)
+		}
+
 		return activePanelStyle.Width(resultsWidth + padding).Height(height).Render(content)
 	}
 
@@ -3216,10 +3237,14 @@ func (m *Model) renderBody() string {
 		rightStyle = activePanelStyle
 	}
 
+	left := m.renderResultLines(resultsWidth, height)
+	if m.showComments {
+		left = m.renderComments(resultsWidth, height)
+	}
 	leftPane := leftStyle.
 		Width(resultsWidth + padding).
 		Height(height).
-		Render(m.renderResultLines(resultsWidth, height))
+		Render(left)
 	rightPane := rightStyle.
 		Width(previewWidth + padding).
 		Height(height).
@@ -3882,7 +3907,7 @@ func (m *Model) renderHelp() string {
 		{"V  Space", "Select a range / mark one · Enter plays, d downloads"},
 		{"d  a  Q", "Download / audio only / quality"},
 		{"u", "Undo a play or download (10 s) · Esc, Ctrl+C too"},
-		{"o  y", "Open / copy a link (3o: description link 3)"},
+		{"o  y  C", "Open / copy a link (3o: link 3) · read comments"},
 		{"t", "Next color theme"},
 		{"?  q", "Close this help / quit"},
 	}

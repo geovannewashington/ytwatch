@@ -331,7 +331,7 @@ func (v Video) SubscribersText() string {
 	case v.SubscriberCount == 1:
 		return "1 subscriber"
 	}
-	return compactCount(v.SubscriberCount) + " subscribers"
+	return CompactCount(v.SubscriberCount) + " subscribers"
 }
 
 func (v Video) IsPlaylist() bool {
@@ -366,7 +366,7 @@ func (v Video) DurationKnown() bool {
 func (v Video) DurationText() string {
 	if v.IsCurrentlyLive() {
 		if v.ConcurrentViewers > 0 {
-			return "LIVE · " + compactCount(v.ConcurrentViewers) + " watching now"
+			return "LIVE · " + CompactCount(v.ConcurrentViewers) + " watching now"
 		}
 		return "LIVE NOW"
 	}
@@ -458,12 +458,12 @@ func (v Video) StartText(now time.Time) string {
 
 func (v Video) ViewsText() string {
 	if v.IsCurrentlyLive() && v.ConcurrentViewers > 0 {
-		return compactCount(v.ConcurrentViewers) + " watching now"
+		return CompactCount(v.ConcurrentViewers) + " watching now"
 	}
 	if v.ViewCount <= 0 {
 		return "views n/a"
 	}
-	return compactCount(v.ViewCount) + " views"
+	return CompactCount(v.ViewCount) + " views"
 }
 
 // startedAgo is how long ago a stream started, such as "just now", "25m ago"
@@ -527,7 +527,7 @@ func (v Video) AgeText(now time.Time) string {
 	return fmt.Sprintf("%dy ago", int(delta.Hours()/(24*365)))
 }
 
-func compactCount(n int64) string {
+func CompactCount(n int64) string {
 	switch {
 	case n >= 1_000_000_000:
 		return fmt.Sprintf("%.1fB", float64(n)/1_000_000_000)

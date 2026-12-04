@@ -1,0 +1,139 @@
+package youtube
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os/exec"
+	"strconv"
+	"time"
+
+	"github.com/geovannewashington/ytwatch/internal/locale"
+	"github.com/geovannewashington/ytwatch/internal/media"
+)
+
+const (
+	// CommentPage is how many top comments one read adds.
+	CommentPage = 20
+
+	// RepliesPerThread is how many replies of a comment are read. YouTube lists
+	// them in pages of its own, and each page is one more request.
+	RepliesPerThread = 5
+
+	// MaxReplyThreads is how many of the first comments get their replies read.
+	// Reading replies takes a request for every comment that has them, so it
+	// costs far more than the comments do. The rest are shown without replies.
+	MaxReplyThreads = 60
+
+	// maxCommentRunes keeps a very long comment from filling the screen.
+	maxCommentRunes = 1500
+)
+
+// Comment is a comment of a video. Its text is not checked: it comes from
+// anyone, so it must be cleaned before it is drawn in a terminal.
+type Comment struct {
+	ID       string `json:"id"`
+	Author   string `json:"author"`
+	Text     string `json:"text"`
+	When     string `json:"_time_text"`
+	Likes    int64  `json:"like_count"`
+	Pinned   bool   `json:"is_pinned"`
+	Uploader bool   `json:"author_is_uploader"`
+	// Parent is "root" for a comment, and the ID of the comment it answers for a
+	// reply.
+	Parent string `json:"parent"`
+}
+
+// FetchComments reads the first top comments of the video id, without replies.
+// yt-dlp reads them from the start each time, so asking for more costs a little
+// more each time. It asks YouTube without a video or a player. The list is
+// empty when the video has none or has them turned off.
+func FetchComments(ctx context.Context, id string, loc locale.Locale, parents int) ([]Comment, error) {
+	all, err := runComments(ctx, id, loc, commentSpec(parents, 0))
+	if err != nil {
+		return nil, err
+	}
+
+	var comments []Comment
+	for _, c := range all {
+		if c.isTop() {
+			comments = append(comments, c)
+		}
+	}
+
+	return comments, nil
+}
+
+// FetchReplies reads the replies of the first comments of the video id, up to
+// RepliesPerThread of each, by the ID of the comment they answer.
+func FetchReplies(ctx context.Context, id string, loc locale.Locale, parents int) (map[string][]Comment, error) {
+	all, err := runComments(ctx, id, loc, commentSpec(parents, RepliesPerThread))
+	if err != nil {
+		return nil, err
+	}
+
+	replies := map[string][]Comment{}
+	for _, c := range all {
+		if !c.isTop() && len(replies[c.Parent]) < RepliesPerThread {
+			replies[c.Parent] = append(replies[c.Parent], c)
+		}
+	}
+
+	return replies, nil
+}
+
+func (c Comment) isTop() bool { return c.Parent == "root" || c.Parent == "" }
+
+// commentSpec is the max_comments option of yt-dlp: the most comments in all,
+// the most top comments, the most replies in all and the most of one comment.
+func commentSpec(parents, perThread int) string {
+	return strconv.Itoa(parents*(1+perThread)) + "," + strconv.Itoa(parents) + "," +
+		strconv.Itoa(parents*perThread) + "," + strconv.Itoa(perThread)
+}
+
+func runComments(ctx context.Context, id string, loc locale.Locale, spec string) ([]Comment, error) {
+	if !(media.Video{ID: id}).HasVideoID() {
+		return nil, errors.New("not a video")
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+
+	args := loc.YtDlpArgs("max_comments="+spec, "comment_sort=top", "player_skip=js,configs")
+	args = append(args,
+		"--skip-download", "--write-comments", "--no-warnings", "--no-playlist", "--ignore-no-formats-error",
+		"--socket-timeout", "7", "--extractor-retries", "1", "--retries", "1", "--dump-single-json",
+		"https://www.youtube.com/watch?v="+id,
+	)
+	cmd := exec.CommandContext(ctx, "yt-dlp", args...)
+	lowPriority(cmd)
+
+	out, err := cmd.Output()
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+
+		return nil, errors.New("could not read the comments")
+	}
+
+	return parseComments(out)
+}
+
+// parseComments reads the dump of yt-dlp.
+func parseComments(data []byte) ([]Comment, error) {
+	var dump struct {
+		Comments []Comment `json:"comments"`
+	}
+	if err := json.Unmarshal(data, &dump); err != nil {
+		return nil, errors.New("could not read the comments")
+	}
+
+	for i, c := range dump.Comments {
+		if runes := []rune(c.Text); len(runes) > maxCommentRunes {
+			dump.Comments[i].Text = string(runes[:maxCommentRunes]) + "..."
+		}
+	}
+
+	return dump.Comments, nil
+}
