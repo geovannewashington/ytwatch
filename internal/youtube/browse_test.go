@@ -527,3 +527,45 @@ printf '%s\n' '{"id":"second00001","title":"Second","playlist_count":4,"playlist
 		t.Errorf("an entry says its playlist: %+v", first)
 	}
 }
+
+func TestLookupChannelShowsTheChannelWithItsPicture(t *testing.T) {
+	binDir := t.TempDir()
+	fake := `#!/bin/sh
+case "$*" in
+  *@gone*) exit 1 ;;
+esac
+printf '%s\n' '{"id":"@maker","channel":"Maker","channel_id":"UCmaker00000000000000000","title":"Maker","description":"About","channel_is_verified":true,"channel_url":"https://www.youtube.com/channel/UCmaker00000000000000000","webpage_url":"https://www.youtube.com/@maker","thumbnails":[{"url":"https://yt3.ggpht.com/banner","width":1060,"height":175},{"url":"https://yt3.ggpht.com/picture","width":900,"height":900}]}'
+`
+	if err := os.WriteFile(filepath.Join(binDir, "yt-dlp"), []byte(fake), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	look := func(address string) (results []media.Video, done Event) {
+		LookupChannel(context.Background(), address, locale.Locale{}, func(e Event) {
+			switch e.Kind {
+			case EventResult:
+				results = append(results, e.Video)
+			case EventSearchDone:
+				done = e
+			}
+		})
+		return results, done
+	}
+
+	results, done := look("https://www.youtube.com/@maker")
+	if len(results) != 1 || done.Err != nil || done.Count != 1 {
+		t.Fatalf("results = %d, done = %+v", len(results), done)
+	}
+	v := results[0]
+	if !v.IsChannel() || v.ID != "UCmaker00000000000000000" || !v.ChannelVerified || v.Description != "About" {
+		t.Errorf("channel = %+v", v)
+	}
+	if got := v.ThumbnailCandidates(); len(got) != 1 || got[0] != "https://yt3.ggpht.com/picture" {
+		t.Errorf("only the picture is a thumbnail, not the banner: %v", got)
+	}
+
+	if results, done = look("https://www.youtube.com/@gone"); len(results) != 0 || done.Err == nil {
+		t.Errorf("a channel that cannot be read is an error: %d results, %v", len(results), done.Err)
+	}
+}

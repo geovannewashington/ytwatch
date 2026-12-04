@@ -433,8 +433,12 @@ func (m *Model) beginSearch(query string) tea.Cmd {
 			})
 		}
 		if link.Channel != "" {
-			m.channel = &channelView{url: link.ChannelURL(), handle: youtube.HandleOf(link.ChannelURL())}
-			return tea.Batch(m.startChannelTab(), m.fetchChannelInfo())
+			// The channel itself comes first, with its picture and description.
+			// Enter opens its videos.
+			address := link.ChannelURL()
+			return m.startStream("Opening channel...", func(ctx context.Context, emit func(youtube.Event)) {
+				youtube.LookupChannel(ctx, address, loc, emit)
+			})
 		}
 		url := link.PlaylistURL()
 		m.listTitle, m.listLink = "Playlist", true // the first entry tells the title

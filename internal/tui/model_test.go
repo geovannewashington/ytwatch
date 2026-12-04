@@ -1711,8 +1711,9 @@ func TestTabSwitchesTheChannelTabAndEscComesBack(t *testing.T) {
 	m.cancel()
 }
 
-func TestAPastedChannelLinkOpensTheChannelWithoutAHistoryEntry(t *testing.T) {
+func TestAPastedChannelLinkShowsTheChannelFirstWithoutAHistoryEntry(t *testing.T) {
 	m := New("")
+	m.width, m.height = 120, 30
 	m.history = history.Load(filepath.Join(t.TempDir(), "history"), 24*time.Hour, 10, time.Now())
 	m.filters = youtube.Filters{Type: youtube.TypeLive}
 
@@ -1720,33 +1721,25 @@ func TestAPastedChannelLinkOpensTheChannelWithoutAHistoryEntry(t *testing.T) {
 		t.Fatal("nothing started")
 	}
 	m.cancel()
-	if m.channel == nil || m.channel.url != "https://www.youtube.com/@GoogleDevelopers" || m.channel.tab != youtube.ChannelVideos {
-		t.Fatalf("channel = %+v", m.channel)
-	}
-	if m.status != "Opening videos..." || len(m.parents) != 0 {
-		t.Errorf("status=%q parents=%d", m.status, len(m.parents))
+	if m.status != "Opening channel..." || m.channel != nil || len(m.parents) != 0 {
+		t.Errorf("the channel is a result, not yet open: status=%q channel=%+v", m.status, m.channel)
 	}
 	if got := m.history.Queries(); len(got) != 0 {
 		t.Fatalf("links must not be saved as searches: %q", got)
 	}
 
-	// The name comes from the first result, and the list is not capped.
-	m.handleSearchEvent(youtube.Event{Kind: youtube.EventResult, Video: media.Video{ID: "video0001", Title: "One", Channel: "Google for Developers"}})
-	if m.channel.name != "Google for Developers" || !strings.Contains(m.renderHeader(), "@GoogleDevelopers") {
-		t.Errorf("name = %q", m.channel.name)
+	channel := media.Video{
+		ID: "UCtesttesttesttesttest12", Title: "Google for Developers", ChannelID: "UCtesttesttesttesttest12",
+		URL: "https://www.youtube.com/channel/UCtesttesttesttesttest12", WebpageURL: "https://www.youtube.com/channel/UCtesttesttesttesttest12",
 	}
-	for i := 0; i < youtube.ResultLimit+5; i++ {
-		m.handleSearchEvent(youtube.Event{Kind: youtube.EventResult, Video: media.Video{ID: fmt.Sprintf("vid%07d", i), Title: "V"}, Rank: 10 + i})
-	}
-	if len(m.items) != youtube.ResultLimit+6 {
-		t.Errorf("a channel tab is not capped: %d items", len(m.items))
+	m.handleSearchEvent(youtube.Event{Kind: youtube.EventResult, Video: channel})
+	if len(m.items) != 1 || !m.items[0].IsChannel() {
+		t.Fatalf("items = %+v", m.items)
 	}
 
-	// A new search leaves the channel.
-	m.beginSearch("something else")
-	m.cancel()
-	if m.channel != nil {
-		t.Error("a new search should leave the channel")
+	// Enter opens the channel and its videos.
+	if cmd := m.handleKey(tea.KeyMsg{Type: tea.KeyEnter}); cmd == nil || m.channel == nil || m.channel.tab != youtube.ChannelVideos {
+		t.Fatalf("Enter should open the channel: %+v", m.channel)
 	}
 }
 

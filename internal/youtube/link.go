@@ -2,9 +2,12 @@ package youtube
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/url"
+	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -145,4 +148,54 @@ func Lookup(ctx context.Context, id string, loc locale.Locale, emit func(Event))
 	}
 	emit(Event{Kind: EventSearchDone, Count: count, Err: err})
 	emit(Event{Kind: EventDetailsEnd, Count: count})
+}
+
+var errChannelNotFound = errors.New("channel not found")
+
+// LookupChannel shows the channel at address as the only result, with its
+// picture and description, like a channel in a search. Enter opens it. It sends
+// the same events as Search.
+func LookupChannel(ctx context.Context, address string, loc locale.Locale, emit func(Event)) {
+	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+
+	video, err := fetchChannelResult(ctx, address, loc)
+
+	count := 0
+	if err == nil {
+		emit(Event{Kind: EventResult, Video: video, Rank: mainRanking.at(0)})
+		count = 1
+	}
+	emit(Event{Kind: EventSearchDone, Count: count, Err: err})
+	emit(Event{Kind: EventDetailsEnd, Count: count})
+}
+
+// fetchChannelResult asks yt-dlp for the channel itself, listing none of its
+// videos.
+func fetchChannelResult(ctx context.Context, address string, loc locale.Locale) (media.Video, error) {
+	args := []string{
+		"--flat-playlist", "--dump-single-json", "--playlist-items", "0", "--no-warnings",
+		"--socket-timeout", "7", "--extractor-retries", "1", "--retries", "1",
+	}
+	args = append(args, loc.YtDlpArgs()...)
+	cmd := exec.CommandContext(ctx, "yt-dlp", append(args, address)...)
+	lowPriority(cmd)
+
+	out, err := cmd.Output()
+	if err != nil {
+		return media.Video{}, errChannelNotFound
+	}
+
+	var video media.Video
+	if json.Unmarshal(out, &video) != nil || !linkChannelID.MatchString(video.ChannelID) {
+		return media.Video{}, errChannelNotFound
+	}
+
+	// The thumbnails are the banner in many sizes and the picture, which is the
+	// square one.
+	video.Thumbnails = slices.DeleteFunc(video.Thumbnails, func(t media.ThumbnailRef) bool { return t.Width != t.Height })
+	video.ID, video.URL, video.WebpageURL, video.OriginalURL = video.ChannelID, video.ChannelURL, video.ChannelURL, ""
+	video.Detailed = true
+
+	return video, nil
 }
