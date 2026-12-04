@@ -469,3 +469,29 @@ func TestStartUsesTheSavedStreamsUnlessTurnedOff(t *testing.T) {
 		}
 	}
 }
+
+func TestTheScriptWaitsForALookupThatIsBeingMade(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	cfg, opts := config.Default(), Options{Quality: "720p"}
+	args, env := useSavedStreams(cfg, opts)
+	script := strings.TrimPrefix(args[0], "--script-opts-append=ytdl_hook-ytdl_path=")
+	fakeYtDlp(t, `echo live`)
+
+	dir, _ := streamDir()
+	file := filepath.Join(dir, "abcdefghijk-"+lookupKey(cfg, opts)+".json")
+	if err := os.WriteFile(file+".part", []byte("half"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		time.Sleep(400 * time.Millisecond)
+		_ = os.WriteFile(file+".part", []byte(`{"id":"done"}`), 0o600)
+		_ = os.Rename(file+".part", file)
+	}()
+
+	cmd := exec.Command(script, "-J", "--", "https://www.youtube.com/watch?v=abcdefghijk")
+	cmd.Env = append(os.Environ(), env...)
+	out, _ := cmd.Output()
+	if strings.TrimSpace(string(out)) != `{"id":"done"}` {
+		t.Errorf("the script should wait and give the finished lookup, got %q", out)
+	}
+}

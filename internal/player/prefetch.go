@@ -21,7 +21,10 @@ import (
 // with a black window. Prefetch makes that lookup while the video is only
 // selected, and keeps the answer in a file. When mpv runs the lookup program
 // (script-opts ytdl_hook-ytdl_path), a small script gives it the saved answer
-// instead, if there is a fresh one, and runs yt-dlp as usual if not.
+// instead, if there is a fresh one, and runs yt-dlp as usual if not. While the
+// answer is still being made (a .part file is there) the script waits for it,
+// up to 10 s, because that is shorter than a new lookup. A lookup that takes
+// longer, or one that was cut off by a crash, is made again by mpv.
 
 // streamMaxAge is how long a saved lookup is used. The stream addresses stay
 // valid for hours, so this is far inside that.
@@ -40,6 +43,8 @@ case $id in
 ''|*[!A-Za-z0-9_-]*) ;;
 *)
 	f=$YTWATCH_STREAMS/$id-$YTWATCH_STREAMS_KEY.json
+	n=0
+	while [ $n -lt 100 ] && [ -n "$(find "$f.part" -mmin -1 2>/dev/null)" ]; do sleep 0.1; n=$((n+1)); done
 	if [ -n "$(find "$f" -mmin -20 2>/dev/null)" ]; then exec cat "$f"; fi
 	;;
 esac
@@ -126,11 +131,12 @@ func Prefetch(ctx context.Context, v media.Video, cfg config.Config, opts Option
 		return nil
 	}
 
-	tmp, err := os.CreateTemp(dir, "lookup-*")
+	part := file + ".part"
+	tmp, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
+	defer os.Remove(part) // gone after the rename; on a failure it stops the waiting
 	defer tmp.Close()
 
 	cmd := exec.CommandContext(ctx, "yt-dlp", append(lookupArgs(cfg, opts), "--", v.CanonicalURL())...)
@@ -143,7 +149,7 @@ func Prefetch(ctx context.Context, v media.Video, cfg config.Config, opts Option
 		return err
 	}
 
-	if err := os.Rename(tmp.Name(), file); err != nil {
+	if err := os.Rename(part, file); err != nil {
 		return err
 	}
 	pruneStreams(dir)
@@ -152,8 +158,15 @@ func Prefetch(ctx context.Context, v media.Video, cfg config.Config, opts Option
 }
 
 // pruneStreams deletes the saved lookups that are old and the oldest of those
-// beyond maxSavedStreams.
+// beyond maxSavedStreams, and the unfinished ones that a crash left.
 func pruneStreams(dir string) {
+	parts, _ := filepath.Glob(filepath.Join(dir, "*.part"))
+	for _, f := range parts {
+		if info, err := os.Stat(f); err == nil && time.Since(info.ModTime()) > time.Minute {
+			_ = os.Remove(f)
+		}
+	}
+
 	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
 	type saved struct {
 		path string

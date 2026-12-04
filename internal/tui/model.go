@@ -284,6 +284,7 @@ type Model struct {
 	prefetchCancel context.CancelFunc
 	prefetchSeq    int
 	streamCancel   context.CancelFunc
+	streamAsked    string          // the video and mode the lookup was started for
 	prefetchTried  map[string]bool // asked once: in flight, done or failed
 	thumbLoadingID string
 	thumbFailures  map[string]time.Time
@@ -1120,12 +1121,15 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.seq != m.prefetchSeq || m.selectedID() != msg.id {
 			return m, nil
 		}
+		// The lookup of the streams does not wait for the thumbnail: it takes
+		// the longest, and mpv waits for it when the video is played.
+		streams := m.prefetchStreams()
 		if m.thumbLoadingID != "" {
 			// The selected thumbnail comes first; ask again shortly.
-			return m, tea.Tick(prefetchDelay, func(time.Time) tea.Msg { return msg })
+			return m, tea.Batch(streams, tea.Tick(prefetchDelay, func(time.Time) tea.Msg { return msg }))
 		}
 
-		return m, tea.Batch(m.prefetchNeighbors(), m.prefetchStreams())
+		return m, tea.Batch(m.prefetchNeighbors(), streams)
 
 	case prefetchedMsg:
 		switch {
@@ -2275,6 +2279,11 @@ func (m *Model) scheduleThumbnail() tea.Cmd {
 // have nothing to look up.
 func (m *Model) prefetchStreams() tea.Cmd {
 	v, ok := m.selectedVideo()
+	asked := fmt.Sprintf("%s|%s|%v", v.ID, m.quality, m.audioOnly)
+	if ok && asked == m.streamAsked {
+		return nil // this lookup is running or done
+	}
+	m.streamAsked = asked
 	if m.streamCancel != nil {
 		m.streamCancel()
 		m.streamCancel = nil
@@ -2586,7 +2595,7 @@ func channelPictureRows(rows int) int {
 }
 
 const (
-	prefetchDelay   = 300 * time.Millisecond // the selection must rest this long
+	prefetchDelay   = 200 * time.Millisecond // the selection must rest this long
 	prefetchAhead   = 5                      // rows after the selection
 	prefetchBehind  = 2                      // rows before it
 	prefetchWorkers = 2                      // downloads at the same time

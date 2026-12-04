@@ -271,6 +271,13 @@ func TestStreamsAreLookedUpOnlyForVideosThatCanPlay(t *testing.T) {
 		t.Error("a playlist has no stream to look up")
 	}
 	m.selected = 0
+	if m.prefetchStreams() == nil {
+		t.Error("going back to a video looks it up again")
+	}
+	if m.prefetchStreams() != nil {
+		t.Error("the same video is not looked up twice in a row")
+	}
+	m.quality = "720p"
 	m.cfg.MPV.Prefetch = false
 	if m.prefetchStreams() != nil {
 		t.Error("prefetch = false turns it off")
