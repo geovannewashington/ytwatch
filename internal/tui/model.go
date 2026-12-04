@@ -1222,9 +1222,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 
-		if player.IsForbidden(msg.err) && !msg.opts.WebSafari {
-			// The faster default client was refused; web_safari is slower
-			// but works for these videos.
+		if player.NeedsWebSafari(msg.err) && !msg.opts.WebSafari {
+			// The faster way was refused or found no stream; web_safari is
+			// slower but works for these videos.
 			msg.opts.WebSafari = true
 
 			if cmd := m.startPlayerWith(msg.videos, msg.opts); cmd != nil {

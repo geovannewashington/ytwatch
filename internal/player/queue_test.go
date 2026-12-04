@@ -324,3 +324,50 @@ func TestUIInputGivesTheStartOfALiveStreamOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestStartSkipsTheJavaScriptPlayerUnlessWebSafariIsAsked(t *testing.T) {
+	video := []media.Video{{ID: "video0001", Title: "One"}}
+	for _, tc := range []struct {
+		name       string
+		opts       Options
+		cfg        func(*config.Config)
+		wantClient string
+		wantSkip   string
+	}{
+		{"default", Options{}, nil, "player_client=default;", "player_skip=configs,js"},
+		{"retry", Options{WebSafari: true}, nil, "player_client=default,web_safari;", "player_skip=configs\n"},
+		{"cookies", Options{}, func(c *config.Config) { c.MPV.CookiesFromBrowser = "firefox" }, "player_client=default,web_safari;", "player_skip=configs\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := fakeMPV(t)
+			cfg := config.Default()
+			if tc.cfg != nil {
+				tc.cfg(&cfg)
+			}
+			p, err := Start(video, cfg, tc.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = p.Wait()
+			data, _ := os.ReadFile(out)
+			if !strings.Contains(string(data), tc.wantClient) || !strings.Contains(string(data), tc.wantSkip) {
+				t.Errorf("want %q and %q in:\n%s", tc.wantClient, tc.wantSkip, data)
+			}
+		})
+	}
+}
+
+func TestNeedsWebSafariForAForbiddenOrMissingStream(t *testing.T) {
+	for reason, want := range map[string]bool{
+		"YouTube refused the video stream (HTTP 403); try again": true,
+		"ERROR: [youtube] x: Requested format is not available.": true,
+		"YouTube blocked yt-dlp; set cookies_from_browser":       false,
+	} {
+		if got := NeedsWebSafari(&Failure{Code: 2, Reason: reason}); got != want {
+			t.Errorf("%q = %v, want %v", reason, got, want)
+		}
+	}
+	if NeedsWebSafari(nil) {
+		t.Error("no error needs nothing")
+	}
+}

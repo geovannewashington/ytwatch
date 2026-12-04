@@ -201,10 +201,12 @@ type Options struct {
 	ControlSocket bool
 }
 
-// IsForbidden reports whether err is mpv failing on an HTTP 403 from YouTube.
-func IsForbidden(err error) bool {
+// NeedsWebSafari reports whether err is a failure that the web_safari client
+// avoids: an HTTP 403 from YouTube, or no format found because the default
+// client was used without the JavaScript player (see Play).
+func NeedsWebSafari(err error) bool {
 	var f *Failure
-	return errors.As(err, &f) && strings.Contains(f.Reason, "HTTP 403")
+	return errors.As(err, &f) && (strings.Contains(f.Reason, "HTTP 403") || strings.Contains(f.Reason, "format is not available"))
 }
 
 // uiInput is what the controls know about the videos that play: for one video
@@ -340,9 +342,12 @@ func Start(videos []media.Video, cfg config.Config, opts Options) (*Process, err
 	// it while yt-dlp still looks up the stream.
 	// With cookies the default client only gives 360p, so web_safari is
 	// always needed then.
-	client := "default"
+	// The JavaScript player takes about a second to fetch and run. The default
+	// client does not need it to give streams, so it is skipped, and a failure
+	// is tried again with web_safari, which needs it (see NeedsWebSafari).
+	client, skip := "default", "configs,js"
 	if opts.WebSafari || cfg.MPV.CookiesFromBrowser != "" {
-		client = "default,web_safari"
+		client, skip = "default,web_safari", "configs"
 	}
 
 	args := []string{
@@ -352,7 +357,7 @@ func Start(videos []media.Video, cfg config.Config, opts Options) (*Process, err
 		// config come later, so "--keep-open=no" there turns it off.
 		"--keep-open=yes",
 		"--ytdl-raw-options-append=extractor-args=youtube:player_client=" + client +
-			";skip=translated_subs;player_skip=configs",
+			";skip=translated_subs;player_skip=" + skip,
 	}
 	if opts.AudioOnly {
 		args = append(args, "--no-video", "--ytdl-format="+quality.OriginalAudio+"/best")
