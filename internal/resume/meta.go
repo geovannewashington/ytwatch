@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"time"
 	"unicode/utf8"
@@ -27,6 +28,11 @@ type Entry struct {
 	Played int64 `json:"played,omitempty"`
 	// Short is set for a YouTube Short.
 	Short bool `json:"short,omitempty"`
+	// Uploaded is the day the video was published, as YYYYMMDD, when it was
+	// known. CC is set for a Creative Commons video. Both let a search filter
+	// the videos it brings back from the history.
+	Uploaded string `json:"uploaded,omitempty"`
+	CC       bool   `json:"cc,omitempty"`
 }
 
 const (
@@ -80,11 +86,17 @@ func LoadMeta(path string) map[string]Entry {
 		if entry.Played < 0 {
 			entry.Played = 0
 		}
+		if !uploadDay.MatchString(entry.Uploaded) {
+			entry.Uploaded = ""
+		}
 		entries[entry.ID] = entry
 	}
 
 	return entries
 }
+
+// uploadDay is a day as yt-dlp gives it, for example 20260131.
+var uploadDay = regexp.MustCompile(`^[0-9]{8}$`)
 
 // clip cuts text to maxTextLen characters.
 func clip(text string) string {

@@ -470,7 +470,7 @@ func (m *Model) beginSearch(query string) tea.Cmd {
 	// The videos left halfway that the search is about come first, under a stream
 	// that is on air, so a video that is easy to continue is not lost among
 	// results that are not about what the user watched.
-	left := m.leftMatching(query)
+	left := m.leftForSearch(query, filters)
 	cmd := m.startListing("Searching...", youtube.ResultLimit, func(ctx context.Context, start int, emit func(youtube.Event)) {
 		page := (start-1)/youtube.ResultLimit + 1
 		if page == 1 {

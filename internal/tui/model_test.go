@@ -2788,10 +2788,10 @@ func TestASearchBringsBackTheVideosLeftHalfwayThatItIsAbout(t *testing.T) {
 	m.meta["cazehalf002"] = resume.Entry{ID: "cazehalf002", Title: "Game two", Channel: "CazeTV", Duration: 3000}
 	m.meta["otherhalf01"] = resume.Entry{ID: "otherhalf01", Title: "Cooking", Channel: "Chef", Duration: 3000}
 
-	if got := m.leftMatching("cazetv"); len(got) != 2 || got[0].ID != "cazehalf001" {
+	if got := m.leftMatching("cazetv", youtube.Filters{}); len(got) != 2 || got[0].ID != "cazehalf001" {
 		t.Fatalf("the videos of the channel, the last one first: %+v", got)
 	}
-	if got := m.leftMatching("learning german"); len(got) != 0 {
+	if got := m.leftMatching("learning german", youtube.Filters{}); len(got) != 0 {
 		t.Errorf("an unrelated search brings nothing back: %+v", got)
 	}
 

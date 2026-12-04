@@ -4,12 +4,14 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/geovannewashington/ytwatch/internal/config"
 	"github.com/geovannewashington/ytwatch/internal/media"
 	"github.com/geovannewashington/ytwatch/internal/preview"
+	"github.com/geovannewashington/ytwatch/internal/resume"
 	"github.com/geovannewashington/ytwatch/internal/youtube"
 )
 
@@ -364,5 +366,58 @@ func TestHistoryAtTheStartLeavesTheSearchLine(t *testing.T) {
 	empty.Init()
 	if !empty.searchMode || empty.status == "" {
 		t.Errorf("without a history the search line stays: %v, %q", empty.searchMode, empty.status)
+	}
+}
+
+func TestVideosOfTheHistoryRespectTheFiltersOfTheSearch(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	entry := resume.Entry{Duration: 600, Uploaded: "20261201", CC: true}
+	short := resume.Entry{Duration: 30, Short: true, Uploaded: "20261203"}
+	unknown := resume.Entry{Duration: 600} // played before the day was kept
+
+	for name, tc := range map[string]struct {
+		filters youtube.Filters
+		entry   resume.Entry
+		want    bool
+	}{
+		"no filters":                 {youtube.Filters{}, unknown, true},
+		"videos":                     {youtube.Filters{Type: youtube.TypeVideos}, entry, true},
+		"videos exclude a short":     {youtube.Filters{Type: youtube.TypeVideos}, short, false},
+		"shorts":                     {youtube.Filters{Type: youtube.TypeShorts}, short, true},
+		"shorts exclude a video":     {youtube.Filters{Type: youtube.TypeShorts}, entry, false},
+		"live is never a played one": {youtube.Filters{Type: youtube.TypeLive}, entry, false},
+		"channels":                   {youtube.Filters{Type: youtube.TypeChannels}, entry, false},
+		"medium length":              {youtube.Filters{Duration: 2}, entry, true},
+		"under 4 minutes":            {youtube.Filters{Duration: 1}, entry, false},
+		"over 20 minutes":            {youtube.Filters{Duration: 3}, entry, false},
+		"length not known":           {youtube.Filters{Duration: 2}, resume.Entry{}, false},
+		"this week":                  {youtube.Filters{Date: 2}, entry, true},
+		"today":                      {youtube.Filters{Date: 1}, entry, false},
+		"a day that is not known":    {youtube.Filters{Date: 4}, unknown, false},
+		"this year":                  {youtube.Filters{Date: 4}, entry, true},
+		"creative commons":           {youtube.Filters{License: 1}, entry, true},
+		"not creative commons":       {youtube.Filters{License: 1}, unknown, false},
+		"all of them":                {youtube.Filters{Type: youtube.TypeVideos, Duration: 2, Date: 2, License: 1}, entry, true},
+	} {
+		if got := allowedByFilters(tc.filters, tc.entry, now); got != tc.want {
+			t.Errorf("%s: got %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+func TestTheDayAndLicenseOfAPlayedVideoAreKept(t *testing.T) {
+	m, _ := newResumeModel(t)
+	v := media.Video{ID: "dated000001", Title: "Dated", Duration: 300, UploadDate: "20261130", License: "Creative Commons Attribution license (reuse allowed)"}
+	m.recordMeta([]media.Video{v}, 100)
+	got := m.meta[v.ID]
+	if got.Uploaded != "20261130" || !got.CC {
+		t.Fatalf("entry = %+v", got)
+	}
+
+	// The same video seen again without details keeps what was learned.
+	v.UploadDate, v.License = "", ""
+	m.recordMeta([]media.Video{v}, 200)
+	if got := m.meta[v.ID]; got.Uploaded != "20261130" || !got.CC {
+		t.Errorf("a result without details must not erase them: %+v", got)
 	}
 }

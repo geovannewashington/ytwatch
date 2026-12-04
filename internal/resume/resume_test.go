@@ -303,3 +303,18 @@ func TestSaveMetaKeepsTheNewestWhenThereAreTooMany(t *testing.T) {
 		t.Error("the newest is kept")
 	}
 }
+
+func TestLoadMetaKeepsTheDayAndTheLicenseAndDropsABadDay(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "watching.json")
+	data := `[{"id":"abcdefghijk","title":"A","uploaded":"20261201","cc":true},{"id":"bbcdefghijk","title":"B","uploaded":"yesterday"}]`
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := LoadMeta(path)
+	if e := got["abcdefghijk"]; e.Uploaded != "20261201" || !e.CC {
+		t.Errorf("entry = %+v", e)
+	}
+	if e := got["bbcdefghijk"]; e.Uploaded != "" {
+		t.Errorf("a day that is not a day is dropped: %+v", e)
+	}
+}

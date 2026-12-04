@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -246,14 +247,17 @@ func (m *Model) recordMeta(videos []media.Video, stamp int64) {
 		if channel == "" {
 			channel = v.Uploader
 		}
+		old := m.meta[v.ID]
 		entry := resume.Entry{
 			ID: v.ID, Title: title, Channel: clean(channel), Duration: v.Duration, Short: v.IsShort(),
-			Played: m.meta[v.ID].Played,
+			Played:   old.Played,
+			Uploaded: cmp.Or(v.UploadDate, old.Uploaded), // a result without details does not know them
+			CC:       strings.Contains(v.License, "Creative Commons") || old.CC,
 		}
 		if stamp > 0 {
 			entry.Played = stamp
 		}
-		if old, ok := m.meta[v.ID]; ok && old == entry {
+		if _, ok := m.meta[v.ID]; ok && old == entry {
 			continue
 		}
 		m.meta[v.ID], changed = entry, true
@@ -372,10 +376,10 @@ const maxLeftInSearch = 5
 // leftMatching are the videos left halfway that the search is about: each word
 // of the query is in the title or the channel. Only videos that ytwatch knows
 // the title of can match.
-func (m *Model) leftMatching(query string) []media.Video {
+func (m *Model) leftMatching(query string, filters youtube.Filters) []media.Video {
 	var found []media.Video
 	for _, v := range m.leftHalfway() {
-		if v.Title != "" && containsAllWords(v.Title+" "+v.Channel, query) {
+		if v.Title != "" && containsAllWords(v.Title+" "+v.Channel, query) && allowedByFilters(filters, m.meta[v.ID], m.now()) {
 			found = append(found, v)
 			if len(found) == maxLeftInSearch {
 				break
@@ -384,6 +388,57 @@ func (m *Model) leftMatching(query string) []media.Video {
 	}
 
 	return found
+}
+
+// allowedByFilters reports whether a video of the history passes the filters of
+// a search, as far as ytwatch knows it. What is not known (the day of a video
+// that was played before that was kept) does not pass a filter that needs it:
+// it would show a result the filter should hide. A video of the history is not
+// a stream that is on air, a playlist or a channel.
+func allowedByFilters(f youtube.Filters, e resume.Entry, now time.Time) bool {
+	f = f.Applied()
+
+	switch f.Type {
+	case youtube.TypeAny:
+	case youtube.TypeVideos:
+		if e.Short {
+			return false
+		}
+	case youtube.TypeShorts:
+		if !e.Short {
+			return false
+		}
+	default:
+		return false
+	}
+
+	if f.Duration != 0 {
+		limits := [...][2]float64{{}, {0, 240}, {240, 1200}, {1200, 1e9}}
+		if e.Duration <= 0 || e.Duration < limits[f.Duration][0] || e.Duration >= limits[f.Duration][1] {
+			return false
+		}
+	}
+
+	if f.Date != 0 {
+		// One day is added to each period: the day a video was published has no
+		// hour, and a video of 23 hours ago may be of the day before.
+		since := [...]time.Time{{}, now.AddDate(0, 0, -1), now.AddDate(0, 0, -7), now.AddDate(0, -1, 0), now.AddDate(-1, 0, 0)}[f.Date]
+		if e.Uploaded == "" || e.Uploaded < since.Format("20060102") {
+			return false
+		}
+	}
+
+	return f.License == 0 || e.CC
+}
+
+// leftForSearch are the videos a search brings back first. None when the search
+// is to play its first result (-p): that is the first one of YouTube.
+func (m *Model) leftForSearch(query string, filters youtube.Filters) []media.Video {
+	if m.playFirst {
+		return nil
+	}
+
+	return m.leftMatching(query, filters)
 }
 
 // containsAllWords reports whether every word of query is in text, ignoring
