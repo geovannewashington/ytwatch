@@ -81,7 +81,7 @@ func TestParseKeepsAnUnusableLevelInItsPlace(t *testing.T) {
 	}
 }
 
-func TestChoosePicksTheFramesClosestToTheWantedWidth(t *testing.T) {
+func TestChoosePicksTheFramesThatKeepTheMostDetail(t *testing.T) {
 	spec, _ := Parse(realSpec)
 
 	index, level, ok := spec.Choose(213 * time.Second)
@@ -89,11 +89,14 @@ func TestChoosePicksTheFramesClosestToTheWantedWidth(t *testing.T) {
 		t.Errorf("Choose = %d, %+v, %v; want the 320 wide frames", index, level, ok)
 	}
 
-	// A long video has many frames: the pixels of the big ones do not fit.
+	// A long video has many frames: the pixels of the big ones do not fit, so
+	// they are made smaller, which is still sharper than the 80 wide ones. Of
+	// the two that keep the same, the smaller level is used.
 	long, _ := Parse("https://i.ytimg.com/sb/x/s_L$L/$N.jpg|80#45#1500#10#10#10000#M$M#a|160#90#1500#5#5#10000#M$M#b|320#180#1500#3#3#10000#M$M#c")
 	index, level, ok = long.Choose(3 * time.Hour)
-	if !ok || level.Width != 80 || index != 0 || level.RawBytes() > MaxRawBytes {
-		t.Errorf("a long video gets small frames that fit: %d, %+v", index, level)
+	width, height := FrameSize(level)
+	if !ok || level.Width != 160 || index != 1 || width <= 80 || level.Count*width*height*4 > MaxRawBytes {
+		t.Errorf("a long video gets frames that fit: %d, %+v, %d x %d", index, level, width, height)
 	}
 
 	// Nothing fits.
@@ -276,8 +279,11 @@ func TestRawMakesSmallFramesBigger(t *testing.T) {
 	if w, h := FrameSize(Level{Width: 160, Height: 90, Count: 300}); w != 213 || h != 120 {
 		t.Errorf("a long video gets a smaller step: %d x %d", w, h)
 	}
-	if w, h := FrameSize(Level{Width: 160, Height: 90, Count: 2000}); w != 160 || h != 90 {
-		t.Errorf("frames that would not fit are not made bigger: %d x %d", w, h)
+	if w, h := FrameSize(Level{Width: 160, Height: 90, Count: 2000}); w != 122 || h != 68 {
+		t.Errorf("frames that would not fit are made smaller: %d x %d", w, h)
+	}
+	if w, h := FrameSize(Level{Width: 320, Height: 180, Count: 629}); w != 217 || h != 122 {
+		t.Errorf("a video of 1h45 keeps its big frames, made to fit: %d x %d", w, h)
 	}
 }
 

@@ -17,6 +17,7 @@ import (
 	"image"
 	_ "image/jpeg" // the sheets are JPEG, or WebP with the name of a JPEG
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -50,6 +51,7 @@ const (
 	fetchTimeout   = 15 * time.Second
 	fetchWorkers   = 4
 	maxFrameSide   = 640
+	minFrameWidth  = 48 // the smallest frames YouTube has
 	maxFrameCount  = 20000
 	maxCellsPerRow = 20
 
@@ -230,22 +232,25 @@ func sane(l Level) bool {
 		l.Name != "" && len(l.Name) < 64 && l.Sheets() <= maxSheets
 }
 
-// Choose picks the level to use: the frames closest to WantedWidth whose
-// pixels fit in MaxRawBytes. It returns false when no level can be used. A
-// level without an interval is used when the length of the video is known.
+// Choose picks the level to use: the one whose frames keep the most detail
+// when they are made to fit in MaxRawBytes (see FrameSize). Of two that keep as
+// much, the smaller one is used, because it is less to download. It returns
+// false when no level can be used. A level without an interval is used when the
+// length of the video is known.
 func (s Spec) Choose(duration time.Duration) (index int, level Level, ok bool) {
-	best := -1
+	best, bestWidth := -1, 0
 
 	for i, l := range s.Levels {
-		if l.Width == 0 || l.RawBytes() > MaxRawBytes || (l.Interval == 0 && duration <= 0) {
+		if l.Width == 0 || (l.Interval == 0 && duration <= 0) {
 			continue
 		}
-		if l.Width < 80 && best >= 0 {
-			continue // a frame this small is only the last resort
-		}
 
-		if best < 0 || abs(l.Width-WantedWidth) < abs(s.Levels[best].Width-WantedWidth) {
-			best = i
+		kept := fitWidth(l)
+		if kept < minFrameWidth {
+			continue
+		}
+		if best < 0 || kept > bestWidth || kept == bestWidth && l.Width < s.Levels[best].Width {
+			best, bestWidth = i, kept
 		}
 	}
 	if best < 0 {
@@ -253,6 +258,20 @@ func (s Spec) Choose(duration time.Duration) (index int, level Level, ok bool) {
 	}
 
 	return best, s.Levels[best], true
+}
+
+// fitWidth is the width of the widest frames of the level that all fit in
+// MaxRawBytes, at most the width the level has. A long video has many frames,
+// so its frames are made smaller than the sheets have them. They keep more
+// detail from the big frames than a small level made bigger would have.
+func fitWidth(l Level) int {
+	if l.Live || l.Count <= 0 || l.Height <= 0 {
+		return l.Width
+	}
+
+	room := float64(MaxRawBytes) / float64(4*l.Count) * float64(l.Width) / float64(l.Height)
+
+	return min(l.Width, int(math.Sqrt(room)))
 }
 
 func abs(n int) int {
@@ -390,13 +409,19 @@ func Raw(level Level, sheetImage []byte, sheet int) ([]byte, error) {
 	return raw, nil
 }
 
-// FrameSize is the size of a frame as it is drawn: a small frame is made
+// FrameSize is the size of a frame as it is drawn: made smaller when the frames
+// of a long video would not fit in MaxRawBytes, and a small frame is made
 // bigger, to WantedWidth or else to a smaller step, as long as the pixels still
-// fit in MaxRawBytes. A frame that is big enough is not changed, nor is one of
-// a live stream.
+// fit. A frame that is big enough is not changed, nor is one of a live stream.
 func FrameSize(l Level) (width, height int) {
 	// The sheets of a live stream are many and grow, so their frames stay small.
-	if l.Live || l.Width <= 0 || l.Height <= 0 || l.Width >= WantedWidth*4/5 {
+	if l.Live || l.Width <= 0 || l.Height <= 0 {
+		return l.Width, l.Height
+	}
+	if fit := fitWidth(l); fit < l.Width {
+		return fit, l.Height * fit / l.Width
+	}
+	if l.Width >= WantedWidth*4/5 {
 		return l.Width, l.Height
 	}
 
