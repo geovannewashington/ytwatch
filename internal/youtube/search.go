@@ -206,12 +206,13 @@ func (c *topChannel) matches(v media.Video, id string) bool {
 // inside other queries, from matching by name.
 const minChannelNameLength = 4
 
-// nameFolder removes accents, so "CazéTV" and "cazetv" compare equal.
-var nameFolder = transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
-
-// foldName lowercases s, removes accents and keeps only letters and digits.
+// foldName lowercases s, removes accents and keeps only letters and digits, so
+// "CazéTV" and "cazetv" compare equal. A transformer keeps state while it runs
+// and is not safe to share, and the searches run in several goroutines, so
+// every call makes its own.
 func foldName(s string) string {
-	plain, _, err := transform.String(nameFolder, s)
+	folder := transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
+	plain, _, err := transform.String(folder, s)
 	if err != nil {
 		plain = s
 	}

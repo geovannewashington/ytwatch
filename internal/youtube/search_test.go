@@ -652,3 +652,20 @@ esac
 		t.Errorf("hidden channels are not shown: %v", ranks)
 	}
 }
+
+func TestFoldNameCanRunInManyGoroutines(t *testing.T) {
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 200 {
+				if got := foldName("CazéTV - Ñandú!"); got != "cazetvnandu" {
+					t.Errorf("foldName = %q", got)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+}
