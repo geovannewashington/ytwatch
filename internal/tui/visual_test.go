@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -114,5 +115,66 @@ func TestSelectedRowsAreMarked(t *testing.T) {
 	out := m.renderResultLines(60, 20)
 	if strings.Count(out, "┃ ") < 1 {
 		t.Fatalf("the selected row above the cursor should be marked:\n%s", out)
+	}
+}
+
+func TestSpaceMarksResultsWithGapsBetweenThem(t *testing.T) {
+	m := New("test")
+	m.items = mixedVideos()
+	m.width, m.height = 120, 30
+	space := tea.KeyMsg{Type: tea.KeySpace}
+
+	m.handleKey(space) // marks "One" and moves to "Two"
+	if m.selected != 1 {
+		t.Fatalf("a mark moves to the next result, selected = %d", m.selected)
+	}
+	m.selected = 5
+	m.handleKey(space) // marks "Six"; the last result stays where it is
+
+	videos, _ := m.selectedVideos(false)
+	if len(videos) != 2 || videos[0].ID != "video0001" || videos[1].ID != "video0006" {
+		t.Fatalf("selected = %v, want One and Six without the results between", videos)
+	}
+	if m.inSelection(1) || !m.inSelection(0) || !m.inSelection(5) {
+		t.Fatalf("marks = %v", m.marked)
+	}
+	if status := m.renderFooter(); !strings.Contains(status, "2 marked") {
+		t.Fatalf("footer = %q", status)
+	}
+
+	// Marking a marked result takes it out again.
+	m.selected = 0
+	m.handleKey(space)
+	if m.inSelection(0) || len(m.marked) != 1 {
+		t.Fatalf("marks = %v", m.marked)
+	}
+
+	// The marks and the range of visual mode are selected together.
+	m.selected = 1
+	m.handleKey(runeKey('V'))
+	m.handleKey(runeKey('j')) // the range is "Two" and the playlist
+	if got := []bool{m.inSelection(0), m.inSelection(1), m.inSelection(2), m.inSelection(3), m.inSelection(5)}; !reflect.DeepEqual(got, []bool{false, true, true, false, true}) {
+		t.Fatalf("selected rows = %v", got)
+	}
+	if status := m.renderFooter(); !strings.Contains(status, "VISUAL") || !strings.Contains(status, "3 selected") {
+		t.Fatalf("footer = %q", status)
+	}
+
+	m.handleKey(tea.KeyMsg{Type: tea.KeyEsc})
+	if m.selecting() || len(m.marked) != 0 {
+		t.Fatal("Esc should clear the marks and the range")
+	}
+}
+
+func TestMarkedResultsStayMarkedWhenResultsArrive(t *testing.T) {
+	m := New("test")
+	m.items = mixedVideos()
+	m.width, m.height = 120, 30
+	m.selected = 1
+	m.handleKey(tea.KeyMsg{Type: tea.KeySpace}) // marks "Two"
+
+	m.items = append([]media.Video{{ID: "video0000", Title: "New"}}, m.items...) // came in above
+	if !m.inSelection(2) || m.inSelection(1) {
+		t.Fatalf("the mark should follow its result: %v", m.marked)
 	}
 }

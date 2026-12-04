@@ -212,21 +212,22 @@ type Model struct {
 	showFilters  bool
 	quality      string // see package quality
 	showQuality  bool
-	visual       bool           // a line selection is active (V)
-	parents      []resultsState // the results to go back to from an open playlist
-	listTitle    string         // title of the open playlist, empty for search results
-	listOwner    string         // @handle of its owner, when a pasted link opened it
-	listLink     bool           // a pasted link opened the playlist, so there is no search to show
-	hiddenVideos int            // unavailable videos the open playlist leaves out
-	channel      *channelView   // the open channel, nil outside a channel
-	pager        *pager         // the next page of an open playlist or channel tab
-	narrowBase   *narrowBase    // the whole list while the results are filtered with /
-	narrowText   string         // what the filter looks for
-	narrowTyping bool           // the line at the top edits the filter, not the search
-	resultCap    int            // how many results a paged search keeps, 0 for no limit
-	channelDescs map[string]int // channel results: descAsked or descDone
-	descTick     string         // the channel whose description waits for the delay
-	visualAnchor int            // where the selection started
+	visual       bool            // a line selection is active (V)
+	parents      []resultsState  // the results to go back to from an open playlist
+	listTitle    string          // title of the open playlist, empty for search results
+	listOwner    string          // @handle of its owner, when a pasted link opened it
+	listLink     bool            // a pasted link opened the playlist, so there is no search to show
+	hiddenVideos int             // unavailable videos the open playlist leaves out
+	channel      *channelView    // the open channel, nil outside a channel
+	pager        *pager          // the next page of an open playlist or channel tab
+	narrowBase   *narrowBase     // the whole list while the results are filtered with /
+	narrowText   string          // what the filter looks for
+	narrowTyping bool            // the line at the top edits the filter, not the search
+	resultCap    int             // how many results a paged search keeps, 0 for no limit
+	channelDescs map[string]int  // channel results: descAsked or descDone
+	descTick     string          // the channel whose description waits for the delay
+	visualAnchor int             // where the selection started
+	marked       map[string]bool // results marked with Space, by ID, apart from the range
 	qualityDraft int
 	filterDraft  youtube.Filters // edited in the menu, applied with Enter
 	filterCol    int
@@ -1715,7 +1716,7 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 	switch key {
 	case "q":
 		// q first closes the layer the user is in, like Esc does.
-		if m.visual {
+		if m.selecting() {
 			m.endVisual()
 			m.status = ""
 			return nil
@@ -1769,12 +1770,17 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 
 		return nil
 
+	case " ":
+		m.toggleMark()
+
+		return m.scheduleThumbnail()
+
 	case "esc":
 		if m.tryUndo() {
 			return nil
 		}
 
-		if m.visual {
+		if m.selecting() {
 			m.endVisual()
 			m.status = ""
 			return nil
@@ -2746,7 +2752,7 @@ func (m *Model) playSelected() tea.Cmd { return m.playSelectedFrom(false) }
 // playSelectedFrom is playSelected, and with startOver it plays from the start
 // a video that was left halfway.
 func (m *Model) playSelectedFrom(startOver bool) tea.Cmd {
-	if m.visual {
+	if m.selecting() {
 		return m.playQueue()
 	}
 
@@ -2884,7 +2890,7 @@ func (m *Model) startPlayerWith(videos []media.Video, opts player.Options) tea.C
 // downloadSelected downloads the current result, or all of a visual selection
 // one after the other.
 func (m *Model) downloadSelected() tea.Cmd {
-	if !m.visual {
+	if !m.selecting() {
 		v, ok := m.selectedVideo()
 		if !ok {
 			m.status = "No result selected"
@@ -3030,7 +3036,9 @@ func (m *Model) keyHints() string {
 	case m.searchMode:
 		return "Enter search · Esc cancel · Up/Down past searches · Ctrl+U clear"
 	case m.visual:
-		return "j/k extend · Enter play · d download · Esc cancel"
+		return "j/k extend · Space mark · Enter play · d download · Esc cancel"
+	case len(m.marked) > 0:
+		return "j/k move · Space mark · Enter play · d download · Esc cancel"
 	case m.narrowBase != nil:
 		return "j/k move · Enter play · / filter · i search · Esc clear filter · ? help"
 	case m.channel != nil && !hasSelection:
@@ -3659,7 +3667,7 @@ func (m *Model) renderFooter() string {
 		prefix = searchStyle.Render(spinnerFrame(m.now())) + " "
 	}
 
-	if m.visual {
+	if m.selecting() {
 		status = m.visualStatus()
 	}
 
@@ -3867,7 +3875,7 @@ func (m *Model) renderHelp() string {
 		{"Esc", "Back · quits on the main page"},
 		{"/  i  r", "Filter results (Esc clears) / edit search / repeat it"},
 		{"f", "Filters: type, duration, upload date, license"},
-		{"V", "Select several results · Enter plays, d downloads"},
+		{"V  Space", "Select a range / mark one · Enter plays, d downloads"},
 		{"d  a  Q", "Download / audio only / quality"},
 		{"u", "Undo a play or download (10 s) · Esc, Ctrl+C too"},
 		{"o  y", "Open / copy a link (3o: description link 3)"},
