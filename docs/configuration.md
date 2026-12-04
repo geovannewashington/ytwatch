@@ -34,6 +34,7 @@ name = "terminal"             # catppuccin, everforest, gruvbox, nord, tokyonigh
 
 [preview]
 output = "auto"               # auto, off, kitty, halfblocks, ueberzugpp, x11, wayland, sixel, iterm2, chafa
+hide_on_blur = true          # ueberzugpp: hide the image while the terminal has no focus
 # auto: kitty in kitty and Ghostty, else ueberzugpp if installed, else halfblocks
 
 [search]

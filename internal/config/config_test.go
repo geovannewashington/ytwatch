@@ -397,3 +397,13 @@ func TestResultsWidthIsAPercentWithinLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestHideOnBlurIsOnByDefaultAndCanBeTurnedOff(t *testing.T) {
+	if !Default().Preview.HideOnBlur {
+		t.Error("the thumbnail is hidden on blur by default")
+	}
+	cfg, err := Parse("[preview]\nhide_on_blur = false\n")
+	if err != nil || cfg.Preview.HideOnBlur {
+		t.Errorf("hide_on_blur = false: %v, %v", cfg.Preview.HideOnBlur, err)
+	}
+}

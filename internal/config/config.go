@@ -70,6 +70,12 @@ type Preview struct {
 	// session. sixel, iterm2 and chafa make ueberzugpp draw inside the
 	// terminal, which also works over SSH.
 	Output string
+	// HideOnBlur hides a thumbnail drawn by ueberzugpp while the terminal has
+	// no focus. The image is a window of its own, so a workspace switch would
+	// leave it on top of other windows, a video for example. It needs a terminal
+	// that reports focus (most do, tmux needs focus-events). Turn it off to keep
+	// the image when another window has the focus beside the terminal.
+	HideOnBlur bool
 }
 
 // Search sets the language and region of YouTube searches. Both are optional;
@@ -229,6 +235,7 @@ func Default() Config {
 		Chat:     Chat{Enabled: true},
 		Download: Download{Dir: "~/Downloads/ytwatch"},
 		History:  History{Enabled: true, MaxAgeDays: 30, MaxEntries: 100, Resume: true},
+		Preview:  Preview{HideOnBlur: true},
 		Cache:    Cache{MaxAgeDays: 7, MaxSizeMB: 100},
 		UI:       UI{Animations: "full", ResultsWidth: 53},
 	}
@@ -317,6 +324,8 @@ func (c *Config) set(section, key, raw string) error {
 	var err error
 
 	switch section + "." + key {
+	case "preview.hide_on_blur":
+		c.Preview.HideOnBlur, err = strconv.ParseBool(raw)
 	case "preview.output":
 		var value string
 		value, err = parseString(raw)

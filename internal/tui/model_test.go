@@ -1080,12 +1080,12 @@ func TestBlurHidesTheThumbnailUntilFocusReturns(t *testing.T) {
 	}
 }
 
-func TestBlurIsIgnoredOutsideTmux(t *testing.T) {
+func TestBlurIsIgnoredWhenHideOnBlurIsOff(t *testing.T) {
 	m := New("")
 	m.hideOnBlur = false
 	m.Update(tea.BlurMsg{})
 	if m.blurred {
-		t.Error("outside tmux the image stays when the terminal loses focus")
+		t.Error("with hide_on_blur off the image stays when the terminal loses focus")
 	}
 }
 

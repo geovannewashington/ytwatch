@@ -9,6 +9,7 @@ import (
 
 	"github.com/geovannewashington/ytwatch/internal/config"
 	"github.com/geovannewashington/ytwatch/internal/media"
+	"github.com/geovannewashington/ytwatch/internal/preview"
 	"github.com/geovannewashington/ytwatch/internal/youtube"
 )
 
@@ -281,5 +282,33 @@ func TestStreamsAreLookedUpOnlyForVideosThatCanPlay(t *testing.T) {
 	m.cfg.MPV.Prefetch = false
 	if m.prefetchStreams() != nil {
 		t.Error("prefetch = false turns it off")
+	}
+}
+
+func TestAThumbnailIsNotDrawnOverAMenu(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()) // no ueberzugpp: drawing a thumbnail fails with a status
+	m := New("test")
+	m.width, m.height = 140, 40
+	m.output = preview.Output{Mode: preview.ModeUeberzug}
+	m.items = []media.Video{{ID: "video0001", Title: "One"}}
+	m.thumbnailPaths = map[string]string{"video0001": "/tmp/none.jpg"}
+
+	m.showSelectedThumbnail()
+	if !strings.Contains(m.status, "No thumbnails") {
+		t.Fatalf("without a menu the thumbnail is drawn, status = %q", m.status)
+	}
+
+	m.status = ""
+	m.showFilters = true // opened while the thumbnail was still loading
+	m.showSelectedThumbnail()
+	if m.status != "" {
+		t.Error("a thumbnail must not be drawn over the filter menu")
+	}
+
+	// The comments sit in the place of the results, so the preview stays.
+	m.showFilters, m.showComments = false, true
+	m.showSelectedThumbnail()
+	if !strings.Contains(m.status, "No thumbnails") {
+		t.Error("the thumbnail stays while the comments are open")
 	}
 }

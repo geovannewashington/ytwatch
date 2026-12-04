@@ -256,9 +256,9 @@ type Model struct {
 	// keys change it; [ui] results_width sets it at the start.
 	leftShare int
 
-	// hideOnBlur hides the thumbnail while the terminal pane has no focus. The
-	// image is a separate desktop window, so tmux cannot hide it when you
-	// change window or pane. It needs tmux's focus-events option.
+	// hideOnBlur hides the thumbnail while the terminal has no focus ([preview]
+	// hide_on_blur). The image is a separate desktop window, so the terminal or
+	// tmux cannot hide it when you change workspace, window or pane.
 	hideOnBlur bool
 	blurred    bool
 
@@ -331,7 +331,6 @@ func New(initialQuery string) *Model {
 		chats:          make(map[string]*chat.Session),
 		overlay:        &preview.Overlay{},
 		output:         preview.Output{Mode: preview.ModeUeberzug}, // until SetConfig
-		hideOnBlur:     os.Getenv("TMUX") != "",
 		cfg:            config.Default(),
 		width:          100, height: 30,
 		historyPos: -1,
@@ -353,6 +352,7 @@ func (m *Model) SetConfig(cfg config.Config) {
 	m.audioOnly = cfg.General.AudioOnly
 	m.quality = quality.Normalize(cfg.General.Quality)
 	m.leftShare = cfg.UI.ResultsWidth
+	m.hideOnBlur = cfg.Preview.HideOnBlur
 	m.animations = animationLevel(cfg.UI.Animations)
 	m.output = preview.ResolveOutput(cfg.Preview.Output, os.Getenv, m.kittyDetected, preview.Available())
 	m.overlay.Configure(m.output.Ueberzug)
@@ -2797,7 +2797,9 @@ func (m *Model) showSelectedThumbnail() {
 		return
 	}
 
-	if m.blurred || m.width < wideWidth || m.splitAnimating() {
+	// A menu can open while a thumbnail is still on its way: it must not be
+	// drawn over the menu then.
+	if m.blurred || m.width < wideWidth || m.splitAnimating() || m.menuOpen() {
 		m.overlay.Remove()
 		return
 	}

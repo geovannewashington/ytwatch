@@ -61,10 +61,11 @@ type repliesMsg struct {
 	err     error
 }
 
-// menuOpen reports whether a menu or the comments cover the preview, which
-// draws on top of the terminal and must not be shown then.
+// menuOpen reports whether a menu covers the preview, which draws on top of
+// the terminal and must not be shown then. The comments do not: they are in the
+// place of the results.
 func (m *Model) menuOpen() bool {
-	return m.showHelp || m.showFilters || m.showQuality || m.showComments
+	return m.showHelp || m.showFilters || m.showQuality
 }
 
 // rows lists the comments that are on screen: every top comment, and the
