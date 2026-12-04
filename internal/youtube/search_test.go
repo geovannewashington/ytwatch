@@ -145,8 +145,13 @@ func TestSearchPassesTheLocaleToYtDlpAndTheShortsPage(t *testing.T) {
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	old := fetchResultsPage
 	defer func() { fetchResultsPage = old }()
-	var pageURL, accept string
+	var (
+		mu              sync.Mutex
+		pageURL, accept string
+	)
 	fetchResultsPage = func(_ context.Context, u string, loc locale.Locale) ([]byte, error) {
+		mu.Lock()
+		defer mu.Unlock()
 		pageURL, accept = u, loc.AcceptLanguage()
 		return nil, errors.New("offline")
 	}

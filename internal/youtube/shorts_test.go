@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -79,9 +80,11 @@ func TestShortRankingPutsMatchingTitlesFirst(t *testing.T) {
 func TestSearchAddsShortsToAMixedSearch(t *testing.T) {
 	old := fetchResultsPage
 	defer func() { fetchResultsPage = old }()
-	var asked string
+	var asked atomic.Bool
 	fetchResultsPage = func(_ context.Context, u string, _ locale.Locale) ([]byte, error) {
-		asked = u
+		if strings.Contains(u, "sp=EgIQCQ") {
+			asked.Store(true)
+		}
 		var b strings.Builder
 		b.WriteString(`<script>var ytInitialData = {"x":[`)
 		for i := 0; i < 12; i++ {
@@ -118,8 +121,8 @@ func TestSearchAddsShortsToAMixedSearch(t *testing.T) {
 			mu.Unlock()
 		}
 	})
-	if !strings.Contains(asked, "sp=EgIQCQ") {
-		t.Fatalf("the Shorts page was not asked for: %q", asked)
+	if !asked.Load() {
+		t.Fatal("the Shorts page was not asked for")
 	}
 	if len(ranks) != shortResultCount {
 		t.Fatalf("got %d Shorts, want %d", len(ranks), shortResultCount)

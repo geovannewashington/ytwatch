@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -375,12 +376,28 @@ const artistPage = `<script>var ytInitialData = {"contents":{"items":[` +
 	`]}};</script>`
 
 func TestParseArtistChannelsKeepsOnlyOfficialArtists(t *testing.T) {
-	got := parseArtistChannels([]byte(artistPage))
-	if len(got) != 1 || !got["UCartist0000000000000000"] {
+	got := parseChannelBadges([]byte(artistPage))
+	if len(got) != 1 || !got["UCartist0000000000000000"].artist {
 		t.Errorf("artists = %v", got)
 	}
-	if parseArtistChannels([]byte("<html>consent</html>")) != nil {
+	if parseChannelBadges([]byte("<html>consent</html>")) != nil {
 		t.Error("a page that is not a results page has none")
+	}
+}
+
+const playlistPage = `<script>var ytInitialData = {"a":[` +
+	`{"lockupViewModel":{"contentId":"PLartist","metadata":{"icon":{"name":"AUDIO_BADGE"},"browseId":"UCsinger"}}},` +
+	`{"lockupViewModel":{"contentId":"PLverified","metadata":{"icon":{"name":"CHECK_CIRCLE_FILLED"}}}},` +
+	`{"lockupViewModel":{"contentId":"PLplain","metadata":{}}}` +
+	`]};</script>`
+
+func TestParsePlaylistBadgesReadsTheMarkOfEachPlaylist(t *testing.T) {
+	got := parseLockupBadges([]byte(playlistPage))
+	want := map[string]pageBadge{
+		"PLartist": {artist: true}, "UCsinger": {artist: true}, "PLverified": {verified: true},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("badges = %v, want %v", got, want)
 	}
 }
 

@@ -379,15 +379,19 @@ func SearchPage(
 			start, end := window(filteredChannelCount)
 			primary = filteredChannelCount
 			queries = append(queries, func() queryResult {
-				return runChannelQuery(
+				source := resultsURL(query, filters)
+
+				return runEntryQueryFrom(
 					searchCtx,
-					resultsURL(query, filters),
+					source,
 					start,
 					end,
 					loc,
+					mainRanking,
+					media.Video.IsChannel,
 					&seen,
 					&uniqueCount,
-					emit,
+					withPageBadges(searchCtx, source, start, loc, parseChannelBadges, emit),
 				)
 			})
 		} else {
@@ -463,9 +467,11 @@ func SearchPage(
 		if !hidden[media.KindPlaylist] {
 			playlistStart, playlistEnd := window(playlistCount)
 			queries = append(queries, func() queryResult {
+				source := playlistSearchURL(query)
+
 				return runEntryQueryFrom(
 					searchCtx,
-					playlistSearchURL(query),
+					source,
 					playlistStart,
 					playlistEnd,
 					loc,
@@ -473,7 +479,7 @@ func SearchPage(
 					media.Video.IsPlaylist,
 					&seen,
 					&uniqueCount,
-					emit,
+					withPageBadges(searchCtx, source, playlistStart, loc, parseLockupBadges, emit),
 				)
 			})
 		}

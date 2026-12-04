@@ -35,6 +35,8 @@ func BrowseFrom(ctx context.Context, url string, start int, loc locale.Locale, e
 		count *atomic.Int64,
 		emit func(Event),
 	) queryResult {
+		emit = withPageBadges(ctx, url, start, loc, parseLockupBadges, emit)
+
 		return runQueryFrom(ctx, url, start, start+BrowsePageSize-1, loc, mainRanking, nil, nil, seen, count, emit)
 	})
 }
@@ -435,46 +437,61 @@ func isSafeImage(raw string) bool {
 		strings.HasSuffix(host, ".ggpht.com") || strings.HasSuffix(host, ".googleusercontent.com")
 }
 
-// runChannelQuery lists the channels of a results page. yt-dlp does not tell
-// the official artist channels, which the page marks, so the page is read too.
-func runChannelQuery(
+// pageBadge is what a results page says about the channel of a result: yt-dlp
+// does not tell the official artist marks, and for playlists not the verified
+// ones either.
+type pageBadge struct{ verified, artist bool }
+
+// withPageBadges wraps emit so the results get the badges that the results
+// page at source tells. The page is read at the same time as yt-dlp lists, and
+// it is the first page only: start > 1 reads none.
+func withPageBadges(
 	ctx context.Context,
 	source string,
-	start, end int,
+	start int,
 	loc locale.Locale,
-	seen *sync.Map,
-	count *atomic.Int64,
+	parse func([]byte) map[string]pageBadge,
 	emit func(Event),
-) queryResult {
-	artists := make(chan map[string]bool, 1)
+) func(Event) {
+	pages := make(chan map[string]pageBadge, 1)
 	go func() {
 		if start > 1 {
-			artists <- nil // the page has the first channels only
+			pages <- nil
 			return
 		}
-		artists <- fetchArtistChannels(ctx, source, loc)
+		pages <- fetchPageBadges(ctx, source, loc, parse)
 	}()
 
-	var artistSet map[string]bool
+	var badges map[string]pageBadge
 	waited := false
 
-	return runEntryQueryFrom(ctx, source, start, end, loc, mainRanking, media.Video.IsChannel, seen, count, func(e Event) {
+	return func(e Event) {
 		if e.Kind == EventResult {
 			if !waited {
-				artistSet, waited = <-artists, true
+				badges, waited = <-pages, true
 			}
-			if artistSet[e.Video.ID] {
-				e.Video.ChannelArtist = true
+			b, ok := badges[e.Video.ID]
+			if !ok {
+				b, ok = badges[e.Video.ChannelID]
+			}
+			if ok {
+				e.Video.ChannelVerified = e.Video.ChannelVerified || b.verified || b.artist
+				e.Video.ChannelArtist = e.Video.ChannelArtist || b.artist
 			}
 		}
 		emit(e)
-	})
+	}
 }
 
-// fetchArtistChannels reads the results page at source, for the IDs of the
-// channels it marks as official artists. It is nil when the page cannot be read.
-func fetchArtistChannels(ctx context.Context, source string, loc locale.Locale) map[string]bool {
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Second) // it holds back the first channel
+// fetchPageBadges reads the results page at source and parses its badges. It
+// is nil when the page cannot be read.
+func fetchPageBadges(
+	ctx context.Context,
+	source string,
+	loc locale.Locale,
+	parse func([]byte) map[string]pageBadge,
+) map[string]pageBadge {
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second) // it holds back the first result
 	defer cancel()
 
 	pageURL := source
@@ -486,19 +503,13 @@ func fetchArtistChannels(ctx context.Context, source string, loc locale.Locale) 
 		return nil
 	}
 
-	return parseArtistChannels(page)
+	return parse(page)
 }
 
-// parseArtistChannels reads the IDs of the channels a results page marks with
+// parseChannelBadges reads the IDs of the channels a results page marks with
 // the official artist badge.
-func parseArtistChannels(page []byte) map[string]bool {
-	var data any
-	if found, err := decodeAfter(page, initialDataMarker, &data); err != nil || !found {
-		return nil
-	}
-
-	artists := map[string]bool{}
-	walkObjects(data, func(object map[string]any) {
+func parseChannelBadges(page []byte) map[string]pageBadge {
+	return parseBadges(page, func(object map[string]any, add func(string, pageBadge)) {
 		renderer, ok := object["channelRenderer"].(map[string]any)
 		if !ok {
 			return
@@ -506,11 +517,57 @@ func parseArtistChannels(page []byte) map[string]bool {
 		id, _ := renderer["channelId"].(string)
 		badges, _ := renderer["ownerBadges"].([]any)
 		for _, badge := range badges {
-			if style, _ := dig(badge, "metadataBadgeRenderer", "style").(string); style == "BADGE_STYLE_TYPE_VERIFIED_ARTIST" && id != "" {
-				artists[id] = true
+			if style, _ := dig(badge, "metadataBadgeRenderer", "style").(string); style == "BADGE_STYLE_TYPE_VERIFIED_ARTIST" {
+				add(id, pageBadge{artist: true})
 			}
 		}
 	})
+}
 
-	return artists
+// parseLockupBadges reads the badge of the channel of each playlist or video
+// of a results page or a playlist page, by ID.
+func parseLockupBadges(page []byte) map[string]pageBadge {
+	return parseBadges(page, func(object map[string]any, add func(string, pageBadge)) {
+		lockup, ok := object["lockupViewModel"].(map[string]any)
+		if !ok {
+			return
+		}
+		id, _ := lockup["contentId"].(string)
+		var badge pageBadge
+		channel := ""
+		walkObjects(lockup, func(node map[string]any) {
+			switch node["name"] {
+			case "AUDIO_BADGE":
+				badge.artist = true
+			case "CHECK_CIRCLE_FILLED":
+				badge.verified = true
+			}
+			if browse, _ := node["browseId"].(string); strings.HasPrefix(browse, "UC") {
+				channel = browse
+			}
+		})
+		if badge != (pageBadge{}) {
+			add(id, badge)
+			add(channel, badge) // yt-dlp may list other playlists of that channel
+		}
+	})
+}
+
+// parseBadges collects what visit adds from the objects of a results page. It
+// is nil when the page is not one.
+func parseBadges(page []byte, visit func(map[string]any, func(string, pageBadge))) map[string]pageBadge {
+	var data any
+	if found, err := decodeAfter(page, initialDataMarker, &data); err != nil || !found {
+		return nil
+	}
+
+	badges := map[string]pageBadge{}
+	add := func(id string, b pageBadge) {
+		if id != "" {
+			badges[id] = b
+		}
+	}
+	walkObjects(data, func(object map[string]any) { visit(object, add) })
+
+	return badges
 }
