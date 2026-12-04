@@ -74,7 +74,17 @@ check them: it prints the command that installs what is missing.
 ```sh
 ytwatch                  # opens with the search line active
 ytwatch "Go interfaces"  # opens with a search
+ytwatch -t channels xqc  # with filters: videos, shorts, live, playlists, channels
+ytwatch -p -q 720p lofi  # plays the first result right away, in 720p
+ytwatch history          # opens the list of what you played
+ytwatch continue         # plays the last video you played, where you left it
 ```
+
+Options: `[-t|--type]` (`videos`, `shorts`, `live`, `playlists`, `channels`),
+`[-d|--duration]` (`short`, `medium`, `long`), `[-u|--date]` (`today`, `week`,
+`month`, `year`), `[--cc]` Creative Commons, `[-q|--quality]`, `[-a|--audio]`
+audio only, `[-p|--play]` play the first result. `ytwatch --help` lists them. Use `--` before
+a search that starts with a hyphen.
 
 | Key | Action |
 |---|---|

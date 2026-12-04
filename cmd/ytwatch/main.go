@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
@@ -77,10 +79,15 @@ func main() {
 		os.Exit(runDoctor(os.Stdout, cfg, systemProbe(cfg)))
 	}
 
-	if len(args) > 0 && args[0] == "-s" {
-		args = args[1:]
+	command, err := parseArgs(args)
+	if errors.Is(err, flag.ErrHelp) {
+		printHelp(versionString())
+		return
 	}
-	query := strings.TrimSpace(strings.Join(args, " "))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "ytwatch:", err)
+		os.Exit(2)
+	}
 
 	if _, err := exec.LookPath("yt-dlp"); err != nil {
 		fmt.Fprintln(os.Stderr, "ytwatch: yt-dlp is required. Install it with your package manager (pacman -S yt-dlp, dnf install yt-dlp, brew install yt-dlp) or pipx install yt-dlp.")
@@ -111,9 +118,10 @@ func main() {
 	// never lands in the middle of a frame.
 	terminal := preview.NewSyncWriter(os.Stdout)
 
-	model := tui.New(query)
+	model := tui.New(command.query)
 	model.SetKitty(preview.NewKitty(terminal, os.Getenv("TMUX") != ""), detected)
 	model.SetConfig(cfg)
+	model.SetLaunch(command.launch)
 
 	// mpv may have kept playing after an earlier ytwatch quit, so nobody
 	// removed its folder in the temp folder: a day later it is surely over.

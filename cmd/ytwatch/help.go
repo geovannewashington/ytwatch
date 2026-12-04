@@ -59,15 +59,30 @@ func usageText(version string, r *lipgloss.Renderer, t theme.Theme) string {
 
 	sections := []helpSection{
 		{"USAGE", []helpRow{
-			{"ytwatch [search query]", "open ytwatch and search right away"},
+			{"ytwatch [options] [query]", "open ytwatch and search right away"},
+			{"ytwatch history", "open the list of what you played"},
+			{"ytwatch continue", "play the last video you played, where you left it"},
 			{"ytwatch doctor", "check the programs and the session ytwatch uses"},
 			{"ytwatch update", "install the latest release (--check: only look)"},
 			{"ytwatch --version", "print the version"},
 		}},
+		{"OPTIONS", []helpRow{
+			{"[-t|--type TYPE]", "videos, shorts, live, playlists or channels"},
+			{"[-d|--duration LENGTH]", "short (<4 min), medium (4-20 min) or long (>20 min)"},
+			{"[-u|--date WHEN]", "today, week, month or year"},
+			{"[--cc]", "only Creative Commons videos"},
+			{"[-q|--quality LEVEL]", "best, 2160p, 1440p, 1080p, 720p, 480p or 360p"},
+			{"[-a|--audio]", "audio only"},
+			{"[-p|--play]", "play the first result when the search is done"},
+			{"[--]", "ends the options, for a query that starts with -"},
+		}},
 		{"EXAMPLES", []helpRow{
 			{"ytwatch", ""},
 			{"ytwatch Go interfaces", ""},
-			{"ytwatch live coding Go", ""},
+			{"ytwatch -t channels xqc", "find channels"},
+			{"ytwatch -t live -d long speedrun", ""},
+			{"ytwatch -p -q 720p lofi radio", "play the first result at once"},
+			{"ytwatch continue", ""},
 		}},
 		{"REQUIRES", requirements},
 		{"OPTIONAL", []helpRow{

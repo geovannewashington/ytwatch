@@ -284,6 +284,8 @@ type Model struct {
 	prefetchCancel context.CancelFunc
 	prefetchSeq    int
 	streamCancel   context.CancelFunc
+	launchHistory  bool            // Init opens the history
+	playFirst      bool            // play the first result when the list is complete
 	streamAsked    string          // the video and mode the lookup was started for
 	prefetchTried  map[string]bool // asked once: in flight, done or failed
 	thumbLoadingID string
@@ -380,6 +382,9 @@ func (m *Model) SetKitty(k *preview.Kitty, detected bool) {
 
 func (m *Model) Init() tea.Cmd {
 	var cmds []tea.Cmd
+	if m.launchHistory {
+		cmds = append(cmds, m.openHistory())
+	}
 	if m.query != "" {
 		cmds = append(cmds, m.beginSearch(m.query))
 	}
@@ -1068,6 +1073,14 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmds = append(cmds, waitSearchEvent(msg.generation, m.searchEvents))
 		if msg.event.Kind == youtube.EventSearchDone {
 			cmds = append(cmds, m.loadMore())
+			if m.playFirst {
+				first := len(m.items) > 0 // an empty or failed search plays nothing
+				m.playFirst = false
+				if first {
+					m.selected = 0
+					cmds = append(cmds, m.playSelected())
+				}
+			}
 		}
 		cmds = append(cmds, m.loadChannelDescription())
 		return m, tea.Batch(cmds...)
@@ -1278,6 +1291,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tickAnimation()
 
 	case tea.KeyMsg:
+		m.playFirst = false // the user took over, so a later search does not play by itself
 		if m.confirmQuit {
 			if key := msg.String(); key == "y" || key == "Y" {
 				m.cancel()

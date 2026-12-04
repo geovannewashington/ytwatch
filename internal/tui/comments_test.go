@@ -312,3 +312,35 @@ func TestAThumbnailIsNotDrawnOverAMenu(t *testing.T) {
 		t.Error("the thumbnail stays while the comments are open")
 	}
 }
+
+func TestLaunchSetsFiltersQualityAndModeAfterTheConfig(t *testing.T) {
+	m := New("")
+	m.SetConfig(config.Default())
+	m.SetLaunch(Launch{Filters: youtube.Filters{Type: youtube.TypeLive}, Quality: "720P", Audio: true})
+	if m.filters.Type != youtube.TypeLive || m.quality != "720p" || !m.audioOnly {
+		t.Errorf("filters = %+v, quality = %q, audio = %v", m.filters, m.quality, m.audioOnly)
+	}
+
+	m.SetLaunch(Launch{})
+	if m.quality != "720p" {
+		t.Error("no quality on the command line keeps what is there")
+	}
+}
+
+func TestPlayStartsTheFirstResultWhenTheListIsComplete(t *testing.T) {
+	out := fakeMPV(t)
+	m := New("")
+	m.SetConfig(config.Default())
+	m.SetLaunch(Launch{Play: true})
+	m.items = []media.Video{
+		{ID: "video000001", Title: "One", URL: "https://www.youtube.com/watch?v=video000001"},
+		{ID: "video000002", Title: "Two", URL: "https://www.youtube.com/watch?v=video000002"},
+	}
+	m.selected = 1
+	m.generation = 1
+
+	m.Update(searchEventMsg{generation: 1, event: youtube.Event{Kind: youtube.EventSearchDone}})
+	if args := mpvArgs(t, out); !strings.Contains(args, "video000001") || strings.Contains(args, "video000002") || m.playFirst {
+		t.Errorf("the first result should play, once:\n%s", args)
+	}
+}
