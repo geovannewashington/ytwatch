@@ -344,3 +344,25 @@ func TestPlayStartsTheFirstResultWhenTheListIsComplete(t *testing.T) {
 		t.Errorf("the first result should play, once:\n%s", args)
 	}
 }
+
+func TestHistoryAtTheStartLeavesTheSearchLine(t *testing.T) {
+	m, dir := newResumeModel(t)
+	positionFile(t, dir, "midvideo001", 2160)
+	m.SetResume(dir)
+	m.searchMode = true // how ytwatch opens without a query
+	m.query = ""
+	m.SetLaunch(Launch{History: true})
+
+	if cmd := m.Init(); cmd == nil || m.searchMode {
+		t.Errorf("the list should have the keys, searchMode = %v", m.searchMode)
+	}
+
+	// With nothing to show the search line stays, so the user can type.
+	empty, _ := newResumeModel(t)
+	empty.searchMode, empty.query = true, ""
+	empty.SetLaunch(Launch{History: true})
+	empty.Init()
+	if !empty.searchMode || empty.status == "" {
+		t.Errorf("without a history the search line stays: %v, %q", empty.searchMode, empty.status)
+	}
+}

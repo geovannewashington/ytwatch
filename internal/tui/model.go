@@ -383,7 +383,10 @@ func (m *Model) SetKitty(k *preview.Kitty, detected bool) {
 func (m *Model) Init() tea.Cmd {
 	var cmds []tea.Cmd
 	if m.launchHistory {
-		cmds = append(cmds, m.openHistory())
+		if cmd := m.openHistory(); cmd != nil {
+			m.searchMode = false // the list is there to move in, not the search line
+			cmds = append(cmds, cmd)
+		}
 	}
 	if m.query != "" {
 		cmds = append(cmds, m.beginSearch(m.query))
