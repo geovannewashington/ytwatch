@@ -88,8 +88,8 @@ a search that starts with a hyphen.
 
 | Key | Action |
 |---|---|
-| `/` | Search, or filter the results once there are some (`Esc` clears) |
-| `i` | Edit the search (`r` repeats it, `f` sets filters) |
+| `i` | Search (it edits the last one; `r` repeats it, `f` sets filters) |
+| `/` | Filter the results you have (`Esc` clears) |
 | `j` `k` `h` `l` | Move / switch between results and preview |
 | `Enter` `s` | Play / play from the start (on a channel: open it) |
 | `gh` | History: the videos you played, the last one first, with how far you got |

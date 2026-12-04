@@ -93,7 +93,8 @@ func usageText(version string, r *lipgloss.Renderer, t theme.Theme) string {
 			{"ytwatch continue", "keep watching"},
 		}},
 		{"KEYS", []helpRow{
-			{"/  i", "search, or edit the search"},
+			{"i", "search (edits the last one, Ctrl+U clears it)"},
+			{"/", "filter the results you have (Esc clears)"},
 			{"f", "filters"},
 			{"Enter", "play (on a channel: open it)"},
 			{"C", "read the comments"},

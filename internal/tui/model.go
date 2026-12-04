@@ -3165,7 +3165,7 @@ func (m *Model) keyHints() string {
 	case len(m.parents) > 0:
 		return "j/k move · Enter play · d download · V select · Esc back · ? help"
 	case !hasSelection:
-		return "/ search · f filters · ? help · q quit"
+		return "i search · f filters · ? help · q quit"
 	case v.IsPlaylist():
 		return "j/k move · Enter play all · B browse · V select · / filter · i search · ? help"
 	case v.IsChannel():
@@ -3198,7 +3198,7 @@ func (m *Model) renderHeader() string {
 	case m.query == "" && m.listTitle != "":
 		searchLine += playlistBadgeStyle.Render(playlistMark+" ") + truncate(m.listTitle, max(10, m.width-10))
 	case m.query == "":
-		searchLine += helpStyle.Render("press / to search")
+		searchLine += helpStyle.Render("press i to search")
 	case m.channel != nil:
 		searchLine += m.channelLine(max(10, m.width-8))
 	case m.listTitle != "":
@@ -3506,7 +3506,7 @@ func (m *Model) renderResultRows(width, height int) string {
 // line that says what is going on. In a pane too small for him it is just the
 // line.
 func (m *Model) renderEmptyList(width, height int) []string {
-	message, mood := "Press / to search", moodIdle
+	message, mood := "Press i to search", moodIdle
 	switch {
 	case m.narrowBase != nil:
 		message = "No result matches the filter"
@@ -3521,7 +3521,7 @@ func (m *Model) renderEmptyList(width, height int) []string {
 	case m.searching:
 		message, mood = "Searching...", moodSearching
 	case m.searchDone:
-		message, mood = "No results · / to search again, f to change filters", moodSad
+		message, mood = "No results · i to search again, f to change filters", moodSad
 		if m.filters.Active() {
 			// Say which filters hide the results, or the search looks broken.
 			names := m.filters.Names()
