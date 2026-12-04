@@ -12,6 +12,7 @@ import (
 
 	"github.com/geovannewashington/ytwatch/internal/config"
 	"github.com/geovannewashington/ytwatch/internal/media"
+	"github.com/geovannewashington/ytwatch/internal/quality"
 )
 
 func TestBuildArgsAudioOnlyAndUserArgsLast(t *testing.T) {
@@ -27,18 +28,17 @@ func TestBuildArgsAudioOnlyAndUserArgsLast(t *testing.T) {
 	}
 }
 
-func TestBuildArgsVideoHasNoFormat(t *testing.T) {
-	for _, a := range buildArgs("u", "/tmp/d", config.Default(), Options{}) {
-		if a == "-f" {
-			t.Fatal("video download should use the yt-dlp default format")
-		}
+func TestBuildArgsVideoPrefersTheOriginalAudio(t *testing.T) {
+	args := buildArgs("u", "/tmp/d", config.Default(), Options{})
+	if i := slices.Index(args, "-f"); i < 0 || args[i+1] != quality.Format(quality.Best) {
+		t.Fatalf("a download should not use a dubbed track: %v", args)
 	}
 }
 
 func TestBuildArgsQualityLimitsTheHeight(t *testing.T) {
 	args := buildArgs("u", "/tmp/d", config.Default(), Options{Quality: "720p"})
 	i := slices.Index(args, "-f")
-	if i < 0 || args[i+1] != "bestvideo[height<=720]+bestaudio/best[height<=720]/best" {
+	if i < 0 || args[i+1] != "bestvideo[height<=720]+"+quality.OriginalAudio+"/best[height<=720]/best" {
 		t.Fatalf("args = %v", args)
 	}
 	// Audio-only wins over a quality: there is no video to limit.

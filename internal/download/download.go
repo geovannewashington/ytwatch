@@ -21,7 +21,7 @@ import (
 const fileTemplate = "%(title).150B [%(id)s].%(ext)s"
 
 // audioFormat prefers m4a, which most players handle, and needs no ffmpeg.
-const audioFormat = "bestaudio[ext=m4a]/bestaudio"
+const audioFormat = "bestaudio[format_note*=original][ext=m4a]/bestaudio[format_note*=original]/bestaudio[ext=m4a]/bestaudio"
 
 // ExpandDir turns a leading ~ into the home directory.
 func ExpandDir(dir string) (string, error) {
@@ -48,8 +48,8 @@ func buildArgs(url, dir string, cfg config.Config, opts Options) []string {
 
 	if opts.AudioOnly {
 		args = append(args, "-f", audioFormat)
-	} else if format := quality.Format(opts.Quality); format != "" {
-		args = append(args, "-f", format)
+	} else {
+		args = append(args, "-f", quality.Format(opts.Quality))
 	}
 
 	if cfg.MPV.CookiesFromBrowser != "" {

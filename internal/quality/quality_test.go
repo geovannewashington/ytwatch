@@ -4,11 +4,11 @@ import "testing"
 
 func TestFormat(t *testing.T) {
 	for name, want := range map[string]string{
-		"best":  "",
-		"":      "",
-		"1080p": "bestvideo[height<=1080]+bestaudio/best[height<=1080]/best",
-		"480P":  "bestvideo[height<=480]+bestaudio/best[height<=480]/best",
-		"nope":  "",
+		"best":  "bestvideo+" + OriginalAudio + "/best",
+		"":      "bestvideo+" + OriginalAudio + "/best",
+		"1080p": "bestvideo[height<=1080]+" + OriginalAudio + "/best[height<=1080]/best",
+		"480P":  "bestvideo[height<=480]+" + OriginalAudio + "/best[height<=480]/best",
+		"nope":  "bestvideo+" + OriginalAudio + "/best",
 	} {
 		if got := Format(name); got != want {
 			t.Errorf("Format(%q) = %q, want %q", name, got, want)

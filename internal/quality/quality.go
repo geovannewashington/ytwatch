@@ -31,16 +31,21 @@ func Normalize(name string) string {
 	return name
 }
 
-// Format returns the yt-dlp format for a quality, or "" for Best, which needs
-// none. If no stream is within the limit, the best one is used instead, so a
-// video that is only available in a lower or higher quality still plays.
+// OriginalAudio is the audio track the video was made with, not a dub that
+// YouTube made. YouTube writes "original" in the note of that track. A video
+// with one track has no note, so any audio is the fallback.
+const OriginalAudio = "(bestaudio[format_note*=original]/bestaudio)"
+
+// Format returns the yt-dlp format for a quality, with the original audio. If
+// no stream is within the limit, the best one is used instead, so a video that
+// is only available in a lower or higher quality still plays.
 // The same string works for mpv's --ytdl-format and yt-dlp's -f.
 func Format(name string) string {
 	height, ok := strings.CutSuffix(Normalize(name), "p")
 	if !ok || !Valid(Normalize(name)) {
-		return ""
+		return "bestvideo+" + OriginalAudio + "/best"
 	}
 
 	limit := "[height<=" + height + "]"
-	return "bestvideo" + limit + "+bestaudio/best" + limit + "/best"
+	return "bestvideo" + limit + "+" + OriginalAudio + "/best" + limit + "/best"
 }

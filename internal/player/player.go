@@ -350,9 +350,9 @@ func Start(videos []media.Video, cfg config.Config, opts Options) (*Process, err
 			";skip=translated_subs;player_skip=configs",
 	}
 	if opts.AudioOnly {
-		args = append(args, "--no-video", "--ytdl-format=bestaudio/best")
-	} else if format := quality.Format(opts.Quality); format != "" {
-		args = append(args, "--ytdl-format="+format)
+		args = append(args, "--no-video", "--ytdl-format="+quality.OriginalAudio+"/best")
+	} else {
+		args = append(args, "--ytdl-format="+quality.Format(opts.Quality))
 	}
 
 	// Forcing the Wayland context would break mpv on X11 sessions.
