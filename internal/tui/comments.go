@@ -48,6 +48,10 @@ type commentsView struct {
 	// how many of its lines are above the pane, and skipFor is its row.
 	skip    int
 	skipFor commentRow
+	// find is the text typed with /: only the comments that have it are listed.
+	// finding is set while it is being typed.
+	find    string
+	finding bool
 	// width and room are the size of the last draw, which scrolling needs.
 	width, room int
 	more        bool // the comment under the cursor goes on below the pane
@@ -81,6 +85,19 @@ func (m *Model) menuOpen() bool {
 func (c *commentsView) rows() []commentRow {
 	var rows []commentRow
 	for i, t := range c.threads {
+		if c.find != "" { // the comments that match, with their replies read so far
+			if c.matches(t.Comment) {
+				rows = append(rows, commentRow{i, -1})
+			}
+			for j, reply := range t.replies {
+				if c.matches(reply) {
+					rows = append(rows, commentRow{i, j})
+				}
+			}
+
+			continue
+		}
+
 		rows = append(rows, commentRow{i, -1})
 		if c.unfolded[t.ID] {
 			for j := range t.replies {
@@ -90,6 +107,12 @@ func (c *commentsView) rows() []commentRow {
 	}
 
 	return rows
+}
+
+// matches reports whether the author or the text of cm has the text of find,
+// without regard to case.
+func (c *commentsView) matches(cm youtube.Comment) bool {
+	return strings.Contains(strings.ToLower(cm.Author+" "+cm.Text), strings.ToLower(c.find))
 }
 
 func (c *commentsView) comment(r commentRow) youtube.Comment {
@@ -245,6 +268,10 @@ func (m *Model) moreComments() tea.Cmd {
 // closes them.
 func (m *Model) handleCommentsKey(msg tea.KeyMsg) tea.Cmd {
 	c := &m.comments
+	if c.finding {
+		return m.handleCommentsFind(msg)
+	}
+
 	rows := c.rows()
 	at := max(indexOf(rows, c.cursor), 0)
 	page := max(1, m.commentsRows()/2)
@@ -261,7 +288,16 @@ func (m *Model) handleCommentsKey(msg tea.KeyMsg) tea.Cmd {
 
 	key := msg.String()
 	switch key {
-	case "esc", "q", "C", "shift+c":
+	case "esc":
+		if c.find != "" { // the first Esc shows all the comments again
+			c.find = ""
+
+			return nil
+		}
+
+		fallthrough
+	case "q", "C", "shift+c":
+		c.find = ""
 		m.showComments = false
 		m.focus = resultsPane
 
@@ -270,6 +306,12 @@ func (m *Model) handleCommentsKey(msg tea.KeyMsg) tea.Cmd {
 		return m.resizePanes(-shareStep)
 	case "right":
 		return m.resizePanes(shareStep)
+	case "/":
+		if m.focus == resultsPane {
+			c.finding = true
+		}
+
+		return nil
 	case "h", "l", "tab":
 		if m.width >= wideWidth { // two panes: switch between them
 			m.focus = map[paneFocus]paneFocus{resultsPane: previewPane, previewPane: resultsPane}[m.focus]
@@ -369,6 +411,37 @@ func (m *Model) foldThread() {
 	c.cursor.reply = -1
 }
 
+// handleCommentsFind types the text that the comments are narrowed to. Enter
+// keeps it, Esc drops it.
+func (m *Model) handleCommentsFind(msg tea.KeyMsg) tea.Cmd {
+	c := &m.comments
+
+	switch msg.Type {
+	case tea.KeyEnter:
+		c.finding = false
+	case tea.KeyEsc:
+		c.find, c.finding = "", false
+	case tea.KeyCtrlU:
+		c.find = ""
+	case tea.KeyBackspace:
+		if runes := []rune(c.find); len(runes) > 0 {
+			c.find = string(runes[:len(runes)-1])
+		}
+	case tea.KeyRunes, tea.KeySpace:
+		if len([]rune(c.find)) < 100 {
+			c.find += strings.ReplaceAll(string(msg.Runes), "\n", " ")
+		}
+	}
+
+	// The cursor must be on a comment that shows. More comments are read only
+	// when moving near the end, so typing does not read pages for each key.
+	if rows := c.rows(); len(rows) > 0 && indexOf(rows, c.cursor) < 0 {
+		c.cursor, c.skip = rows[0], 0
+	}
+
+	return nil
+}
+
 // scrollWithin scrolls the comment under the cursor by delta lines when it is
 // taller than the pane and has more to show that way. It reports whether it
 // did, and if not, the key moves to the next or previous comment.
@@ -464,7 +537,7 @@ func (c *commentsView) commentBlock(r commentRow, width int) []string {
 	}
 
 	// A blank line ends a thread.
-	if r.reply == len(t.replies)-1 && c.unfolded[t.ID] || r.reply < 0 && !c.unfolded[t.ID] || r.reply < 0 && len(t.replies) == 0 {
+	if c.find != "" || r.reply == len(t.replies)-1 && c.unfolded[t.ID] || r.reply < 0 && !c.unfolded[t.ID] || r.reply < 0 && len(t.replies) == 0 {
 		lines = append(lines, "")
 	}
 
@@ -495,6 +568,10 @@ func (m *Model) renderComments(width, height int) string {
 	}
 	if c.repliesBusy {
 		info = append(info, "loading replies...")
+	}
+	if c.find != "" {
+		n := len(c.rows())
+		info[0] = fmt.Sprintf("%d %s", n, pluralWord(n, "match", "matches"))
 	}
 
 	lines := []string{
@@ -527,7 +604,15 @@ func (m *Model) renderComments(width, height int) string {
 		lines = append(lines, "")
 	}
 
-	return strings.Join(append(lines, helpStyle.Render(truncate("j/k move · Enter fold · e/E all · h/l panel · Esc close", width))), "\n")
+	hint := "j/k move · / find · Enter fold · e/E all · h/l panel · Esc close"
+	switch {
+	case c.finding:
+		hint = "/" + c.find + "▏ · Enter keep · Esc clear"
+	case c.find != "":
+		hint = "find: " + c.find + " · / edit · Esc show all"
+	}
+
+	return strings.Join(append(lines, helpStyle.Render(truncate(hint, width))), "\n")
 }
 
 // visibleLines are the comments from the first one on screen, which moves down

@@ -4182,7 +4182,7 @@ func (m *Model) renderHelp() string {
 		{"c  Tab", "Open the channel of a video / switch its tabs (3 Tab: tab 3)"},
 		{"s  gh", "Play from the start / open the history"},
 		{"Esc", "Back · quits on the main page"},
-		{"/  i  r", "Find in results (Esc clears) / edit search / repeat it"},
+		{"/  i  r", "Find in results or comments / edit search / repeat it"},
 		{"f", "Search filters: type, duration, date, license"},
 		{"V  Space", "Select a range / mark one · Enter plays, d downloads"},
 		{"d  D  a  Q", "Download / downloads list / audio only / quality"},

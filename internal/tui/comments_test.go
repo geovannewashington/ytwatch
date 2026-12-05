@@ -174,7 +174,7 @@ func (m *Model) commentsKey(msg tea.KeyMsg) tea.Cmd {
 
 func TestTheCommentsAndThePreviewShareTheKeyboardByFocus(t *testing.T) {
 	m := commentsModel(t)
-	for _, key := range []rune{'?', 'i', '/', 'o'} {
+	for _, key := range []rune{'?', 'i', 'o'} {
 		m.commentsKey(runeKey(key))
 		if m.showHelp || m.searchMode || !m.showComments {
 			t.Fatalf("%q must not reach the list while comments are open", key)
@@ -467,5 +467,59 @@ func TestALongCommentIsReadByScrollingInsideIt(t *testing.T) {
 	m.commentsKey(runeKey('k')) // and back to the long one from its start
 	if m.comments.cursor.thread != 0 || !strings.Contains(m.View(), "line-01") {
 		t.Fatal("k should go back to the previous comment")
+	}
+}
+
+func TestSlashFindsInTheCommentsAndEscShowsAllAgain(t *testing.T) {
+	m := commentsModel(t)
+	m.comments.threads[0].replies = []youtube.Comment{{ID: "c1.r1", Author: "@other", Text: "a MAKER fan", Parent: "c1"}}
+
+	m.commentsKey(runeKey('/'))
+	if !m.comments.finding || !strings.Contains(m.View(), "Enter keep") {
+		t.Fatal("/ should start typing the find")
+	}
+	for _, r := range "maker" {
+		m.commentsKey(runeKey(r))
+	}
+	// The author of one comment and the text of a reply match, in any case.
+	if rows := m.comments.rows(); len(rows) != 2 || rows[0] != (commentRow{0, 0}) || rows[1] != (commentRow{1, -1}) {
+		t.Fatalf("rows = %+v", rows)
+	}
+	out := m.View()
+	if !strings.Contains(out, "2 matches") || strings.Contains(out, "First!") {
+		t.Errorf("only the matches show:\n%s", out)
+	}
+
+	m.commentsKey(tea.KeyMsg{Type: tea.KeyBackspace})
+	m.commentsKey(tea.KeyMsg{Type: tea.KeySpace, Runes: []rune{' '}})
+	if m.comments.find != "make " {
+		t.Fatalf("find = %q", m.comments.find)
+	}
+
+	// Enter keeps it and the list keys work again; the first Esc clears it.
+	m.commentsKey(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.comments.finding || !strings.Contains(m.View(), "find: make") {
+		t.Fatal("Enter should keep the find")
+	}
+	m.commentsKey(tea.KeyMsg{Type: tea.KeyEsc})
+	if !m.showComments || m.comments.find != "" || len(m.comments.rows()) != 2 {
+		t.Fatalf("Esc should only clear the find: open=%v find=%q", m.showComments, m.comments.find)
+	}
+	m.commentsKey(tea.KeyMsg{Type: tea.KeyEsc})
+	if m.showComments {
+		t.Fatal("a second Esc closes the comments")
+	}
+}
+
+func TestEscWhileTypingTheFindClearsIt(t *testing.T) {
+	m := commentsModel(t)
+	m.commentsKey(runeKey('/'))
+	m.commentsKey(runeKey('z'))
+	if rows := m.comments.rows(); len(rows) != 0 {
+		t.Fatalf("nothing matches z: %+v", rows)
+	}
+	m.commentsKey(tea.KeyMsg{Type: tea.KeyEsc})
+	if m.comments.finding || m.comments.find != "" || len(m.comments.rows()) != 2 || !m.showComments {
+		t.Fatal("Esc should clear the find and stay in the comments")
 	}
 }

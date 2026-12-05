@@ -94,7 +94,7 @@ func usageText(version string, r *lipgloss.Renderer, t theme.Theme) string {
 		}},
 		{"KEYS", []helpRow{
 			{"i", "search (edits the last one, Ctrl+U clears it)"},
-			{"/", "find in the results you have (Esc clears)"},
+			{"/", "find in the results or the comments (Esc clears)"},
 			{"f", "search filters: type, duration, date, license"},
 			{"Enter", "play (on a channel: open it)"},
 			{"C", "read the comments"},
