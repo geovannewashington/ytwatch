@@ -2384,7 +2384,7 @@ func TestSlashFiltersTheResultsAsYouTypeAndEscBringsThemBack(t *testing.T) {
 	}
 
 	typeText(m, "xx")
-	if len(m.items) != 0 || !strings.Contains(m.renderResultLines(60, 10), "No result matches the filter") {
+	if len(m.items) != 0 || !strings.Contains(m.renderResultLines(60, 10), "No result matches what you typed") {
 		t.Errorf("nothing matches: %d items", len(m.items))
 	}
 	m.Update(tea.KeyMsg{Type: tea.KeyBackspace})
@@ -2395,7 +2395,7 @@ func TestSlashFiltersTheResultsAsYouTypeAndEscBringsThemBack(t *testing.T) {
 	if m.searchMode || m.narrowTyping || m.narrowBase == nil || len(m.items) != 3 {
 		t.Fatalf("Enter keeps the filter: search=%v items=%d", m.searchMode, len(m.items))
 	}
-	if !strings.Contains(m.keyHints(), "Esc clear filter") {
+	if !strings.Contains(m.keyHints(), "Esc show all") {
 		t.Errorf("hints = %q", m.keyHints())
 	}
 	m.selected = 1

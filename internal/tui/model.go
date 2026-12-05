@@ -3330,7 +3330,7 @@ func (m *Model) keyHints() string {
 	case m.searchMode && m.query == "" && len(m.items) == 0:
 		return "Enter search · Up/Down past searches · Esc, then ? for help"
 	case m.searchMode && m.narrowTyping:
-		return "Enter keep filter · Esc clear · Up/Down move · Ctrl+U clear text"
+		return "Enter keep matches · Esc clear · Up/Down move · Ctrl+U clear text"
 	case m.searchMode:
 		return "Enter search · Esc cancel · Up/Down past searches · Ctrl+U clear"
 	case m.visual:
@@ -3338,26 +3338,26 @@ func (m *Model) keyHints() string {
 	case len(m.marked) > 0:
 		return "j/k move · Space mark · Enter play · d download · Esc cancel"
 	case m.narrowBase != nil:
-		return "j/k move · Enter play · / filter · i search · Esc clear filter · ? help"
+		return "j/k move · Enter play · / find · i search · Esc show all · ? help"
 	case m.channel != nil && !hasSelection:
-		return "Tab tabs · Esc back · / filter · i search · ? help"
+		return "Tab tabs · Esc back · / find · i search · ? help"
 	case m.channel != nil && v.IsPlaylist():
 		return "j/k move · Enter play all · B browse · Tab tabs · Esc back · ? help"
 	case m.channel != nil:
 		return "j/k move · Enter play · d download · Tab tabs · Esc back · ? help"
 	case len(m.parents) > 0 && !hasSelection:
-		return "Esc back to results · / filter · i search · ? help"
+		return "Esc back to results · / find · i search · ? help"
 	case len(m.parents) > 0:
 		return "j/k move · Enter play · d download · V select · Esc back · ? help"
 	case !hasSelection:
 		return "i search · f filters · ? help · q quit"
 	case v.IsPlaylist():
-		return "j/k move · Enter play all · B browse · V select · / filter · i search · ? help"
+		return "j/k move · Enter play all · B browse · V select · / find · i search · ? help"
 	case v.IsChannel():
-		return "j/k move · Enter browse channel · / filter · i search · ? help"
+		return "j/k move · Enter browse channel · / find · i search · ? help"
 	}
 
-	return "j/k move · Enter play · d download · c channel · gh history · V select · / filter · i search · f filters · ? help"
+	return "j/k move · Enter play · d download · c channel · gh history · V select · / find · i search · f filters · ? help"
 }
 
 func (m *Model) renderHeader() string {
@@ -3694,7 +3694,7 @@ func (m *Model) renderEmptyList(width, height int) []string {
 	message, mood := "Press i to search", moodIdle
 	switch {
 	case m.narrowBase != nil:
-		message = "No result matches the filter"
+		message = "No result matches what you typed"
 	case m.searchMode:
 		message = "Type your search and press Enter"
 	case m.searchError != "":
@@ -4182,8 +4182,8 @@ func (m *Model) renderHelp() string {
 		{"c  Tab", "Open the channel of a video / switch its tabs (3 Tab: tab 3)"},
 		{"s  gh", "Play from the start / open the history"},
 		{"Esc", "Back · quits on the main page"},
-		{"/  i  r", "Filter results (Esc clears) / edit search / repeat it"},
-		{"f", "Filters: type, duration, upload date, license"},
+		{"/  i  r", "Find in results (Esc clears) / edit search / repeat it"},
+		{"f", "Search filters: type, duration, date, license"},
 		{"V  Space", "Select a range / mark one · Enter plays, d downloads"},
 		{"d  D  a  Q", "Download / downloads list / audio only / quality"},
 		{"u", "Undo a play or download (10 s) · Esc, Ctrl+C too"},
