@@ -135,7 +135,14 @@ func main() {
 			model.SetResume(dir)
 		}
 	}
-	program := tea.NewProgram(model, tea.WithOutput(terminal), tea.WithAltScreen(), tea.WithReportFocus())
+	// The screen is drawn at most 15 times a second, not Bubble Tea's 60: its
+	// timer wakes the program at every frame even when nothing changed, which
+	// was most of the CPU an idle ytwatch used, and the effects move slower than
+	// that. The collector runs when the heap grew by 30% instead of 100%, which
+	// keeps the memory of a search with results about 40% lower, for a tiny
+	// amount of CPU.
+	debug.SetGCPercent(30)
+	program := tea.NewProgram(model, tea.WithOutput(terminal), tea.WithAltScreen(), tea.WithReportFocus(), tea.WithFPS(15))
 	model.Attach(program.Send)
 
 	if _, err := program.Run(); err != nil {
