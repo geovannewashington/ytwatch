@@ -422,14 +422,17 @@ func (c *commentsView) commentBlock(r commentRow, width int) []string {
 	}
 	width -= len(indent)
 
-	author := clean(comment.Author)
+	author, badge := clean(comment.Author), ""
+	if comment.Verified {
+		badge = " " + metaStyle.Render(media.Video{ChannelVerified: true}.ChannelBadge())
+	}
 	switch {
 	case comment.Uploader:
-		author = searchStyle.Render(author) + metaStyle.Render(" (creator)")
+		author = searchStyle.Render(author) + badge + metaStyle.Render(" (creator)")
 	case selected:
-		author = selectedTitleStyle.Render(author)
+		author = selectedTitleStyle.Render(author) + badge
 	default:
-		author = playlistBadgeStyle.Render(author)
+		author = playlistBadgeStyle.Render(author) + badge
 	}
 
 	head := []string{author}

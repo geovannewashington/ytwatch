@@ -15,7 +15,7 @@ func TestParseCommentsReadsIDsAndCapsTheirLength(t *testing.T) {
 	data := `{"comments":[
 		{"id":"c1","author":"@a","text":"top","parent":"root","like_count":5,"_time_text":"1 day ago","is_pinned":true},
 		{"id":"c1.r1","author":"@b","text":"a reply","parent":"c1"},
-		{"id":"c2","author":"@c","text":"` + long + `","parent":"root","author_is_uploader":true}]}`
+		{"id":"c2","author":"@c","text":"` + long + `","parent":"root","author_is_uploader":true,"author_is_verified":true}]}`
 	got, err := parseComments([]byte(data))
 	if err != nil || len(got) != 3 {
 		t.Fatalf("comments = %v, err = %v", got, err)
@@ -23,7 +23,7 @@ func TestParseCommentsReadsIDsAndCapsTheirLength(t *testing.T) {
 	if got[0].ID != "c1" || got[0].Likes != 5 || !got[0].Pinned || got[0].When != "1 day ago" || !got[0].isTop() {
 		t.Errorf("comment = %+v", got[0])
 	}
-	if got[1].isTop() || got[1].Parent != "c1" || !got[2].Uploader {
+	if got[1].isTop() || got[1].Parent != "c1" || !got[2].Uploader || !got[2].Verified || got[0].Verified {
 		t.Errorf("a reply names the comment it answers: %+v %+v", got[1], got[2])
 	}
 	if len([]rune(got[2].Text)) != maxCommentRunes+3 {

@@ -39,6 +39,9 @@ type Comment struct {
 	Likes    int64  `json:"like_count"`
 	Pinned   bool   `json:"is_pinned"`
 	Uploader bool   `json:"author_is_uploader"`
+	// Verified is set for a verified channel. yt-dlp does not say which of them
+	// are official artist channels, so those have no music note here.
+	Verified bool `json:"author_is_verified"`
 	// Parent is "root" for a comment, and the ID of the comment it answers for a
 	// reply.
 	Parent string `json:"parent"`

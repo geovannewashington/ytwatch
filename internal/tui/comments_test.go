@@ -23,7 +23,7 @@ func commentsModel(t *testing.T) *Model {
 	m.handleKey(runeKey('C'))
 	m.applyComments(commentsMsg{id: "video0001", wanted: youtube.CommentPage, items: []youtube.Comment{
 		{ID: "c1", Author: "@fan", Text: "First!\nSecond line", When: "2 days ago", Likes: 1500, Pinned: true, Parent: "root"},
-		{ID: "c2", Author: "@maker", Text: "Thanks", Uploader: true, Parent: "root"},
+		{ID: "c2", Author: "@maker", Text: "Thanks", Uploader: true, Verified: true, Parent: "root"},
 	}})
 
 	return m
@@ -44,7 +44,7 @@ func TestCommentsTakeThePlaceOfTheListAndEscBringsItBack(t *testing.T) {
 
 	m = commentsModel(t)
 	out = m.View()
-	for _, want := range []string{"Result One", "@fan", "2 days ago", "♥ 1.5K", "pinned", "First!", "Second line", "(creator)", "2 comments"} {
+	for _, want := range []string{"Result One", "@fan", "2 days ago", "♥ 1.5K", "pinned", "First!", "Second line", "(creator)", "2 comments", "@maker \uf058"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("comments are missing %q:\n%s", want, out)
 		}
