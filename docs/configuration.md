@@ -57,7 +57,7 @@ resume = true                 # remember where you stopped in each video (needs 
 
 [ui]
 animations = "full"           # full, minimal (only progress) or off
-results_width = 53            # percent of the width of the results pane, 25 to 75
+results_width = 53            # percent of the width of the results pane, 25 to 75 (← → resize it, = resets)
 
 # Open description links (3o) with a program. The command runs without a
 # shell and %l is the link. Links without a match open in the browser.

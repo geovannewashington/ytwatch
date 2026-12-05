@@ -2686,7 +2686,7 @@ func (m *Model) resizePanes(step int) tea.Cmd {
 	}
 
 	m.leftShare = min(max(m.paneShare()+step, config.MinResultsWidth), config.MaxResultsWidth)
-	m.status = fmt.Sprintf("Results pane at %d%%", m.leftShare) + noteMark + "not saved, see results_width in [ui] in docs/configuration.md"
+	m.status = fmt.Sprintf("Results pane at %d%%", m.leftShare) + noteMark + "= resets" + noteMark + "not saved, see results_width in [ui] in docs/configuration.md"
 
 	return m.redrawPanes()
 }
@@ -4198,7 +4198,7 @@ func (m *Model) renderHelp() string {
 	// Tab, PageUp and so on) are left out on purpose.
 	rows := [][2]string{
 		{"j k", "Move through the results"},
-		{"h l  ← →", "Switch panes · resize them · = resets"},
+		{"h l  ← →  =", "Switch panes · resize them · reset the size"},
 		{"Enter  B", "Play (all of a playlist) / browse a playlist"},
 		{"c  Tab", "Open the channel of a video / switch its tabs (3 Tab: tab 3)"},
 		{"s  gh", "Play from the start / open the history"},

@@ -97,6 +97,7 @@ func usageText(version string, r *lipgloss.Renderer, t theme.Theme) string {
 			{"/", "find in the results or the comments (Esc clears)"},
 			{"f", "search filters: type, duration, date, license"},
 			{"Enter", "play (on a channel: open it)"},
+			{"← → =", "resize the panes / reset the size"},
 			{"C", "read the comments"},
 			{"gh", "history"},
 			{"?", "all the keys"},
