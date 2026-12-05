@@ -266,6 +266,18 @@ func (m *Model) handleCommentsKey(msg tea.KeyMsg) tea.Cmd {
 		return nil
 	}
 
+	// Counts and the link keys (16o, 3y) act on the description, and nothing in
+	// the comments uses them. A bare 0 would jump the list, which the comments
+	// must not allow.
+	isDigit := len(key) == 1 && key[0] >= '0' && key[0] <= '9'
+	if key == "o" || key == "y" || isDigit && (key != "0" || m.countPrefix != "" || m.focus == previewPane) {
+		return m.handleKey(msg)
+	}
+
+	if !(m.focus == previewPane && previewScrollKeys[key]) {
+		m.countPrefix = "" // a count only lives until the next command
+	}
+
 	// With the preview focused, only the keys that scroll it work.
 	if m.focus == previewPane {
 		if previewScrollKeys[key] {
@@ -511,5 +523,6 @@ func (c *commentsView) visibleLines(rows []commentRow, width, room int) []string
 var previewScrollKeys = map[string]bool{
 	"j": true, "k": true, "up": true, "down": true, "ctrl+n": true, "ctrl+p": true,
 	"pgup": true, "pgdown": true, "ctrl+u": true, "ctrl+d": true, "ctrl+f": true, "ctrl+b": true,
-	"G": true, "end": true, "home": true,
+	"G": true, "end": true, "home": true, "g": true, // gg
+
 }

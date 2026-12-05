@@ -3152,3 +3152,52 @@ func TestStatusBarShowsTheDownloadOnTheLeft(t *testing.T) {
 		t.Errorf("paused line missing: %q", out)
 	}
 }
+
+func TestLinkKeysAndCountsWorkWhileCommentsAreOpen(t *testing.T) {
+	for _, focus := range []paneFocus{resultsPane, previewPane} {
+		m, calls := linkTestModel(t)
+		m.showComments, m.focus = true, focus
+
+		m.handleCommentsKey(runeKey('2'))
+		m.handleCommentsKey(runeKey('o'))
+		m.handleCommentsKey(runeKey('o')) // no count again: the video
+		if want := []string{"nsxiv https://img.example.com/cover.jpg?w=1", "browser https://www.youtube.com/watch?v=video0001"}; !reflect.DeepEqual(*calls, want) {
+			t.Fatalf("focus %v: calls = %q", focus, *calls)
+		}
+	}
+}
+
+func TestCommentsKeepTheListStillAndDropStrayCounts(t *testing.T) {
+	m, calls := linkTestModel(t)
+	m.showComments, m.focus = true, resultsPane
+	m.selected = 1
+
+	m.handleCommentsKey(runeKey('0')) // a bare 0 must not jump the list
+	if m.selected != 1 {
+		t.Fatalf("0 moved the list to %d", m.selected)
+	}
+	m.handleCommentsKey(runeKey('3'))
+	m.handleCommentsKey(runeKey('j')) // the count ends here
+	m.handleCommentsKey(runeKey('o'))
+	if want := []string{"browser https://www.youtube.com/watch?v=video0002"}; !reflect.DeepEqual(*calls, want) {
+		t.Fatalf("a stray count reached o: %q", *calls)
+	}
+}
+
+func TestGGScrollsTheDescriptionWhileCommentsAreOpen(t *testing.T) {
+	m := New("test")
+	m.width, m.height = 120, 30
+	m.items = sampleVideos()
+	m.showComments, m.focus = true, previewPane
+	m.previewScroll = 5
+
+	m.handleCommentsKey(runeKey('g'))
+	m.handleCommentsKey(runeKey('g'))
+	if m.previewScroll != 0 {
+		t.Fatalf("gg left the scroll at %d", m.previewScroll)
+	}
+	m.handleCommentsKey(runeKey('G'))
+	if m.previewScroll != m.previewMaxScroll() {
+		t.Fatalf("G scroll = %d, want %d", m.previewScroll, m.previewMaxScroll())
+	}
+}
