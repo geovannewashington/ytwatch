@@ -274,14 +274,6 @@ func fitWidth(l Level) int {
 	return min(l.Width, int(math.Sqrt(room)))
 }
 
-func abs(n int) int {
-	if n < 0 {
-		return -n
-	}
-
-	return n
-}
-
 // SheetURL is the address of one sheet of a level. It is on YouTube's image
 // servers over https, or it is refused: the address comes from a web page.
 func (s Spec) SheetURL(index, sheet int) (string, error) {

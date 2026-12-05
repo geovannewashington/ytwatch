@@ -4299,25 +4299,6 @@ func padToWidth(s string, width int) string {
 	return s + strings.Repeat(" ", width-lipgloss.Width(s))
 }
 
-// tailTruncate keeps the end of s, so text being typed stays visible.
-func tailTruncate(s string, width int) string {
-	if width < 1 {
-		return ""
-	}
-
-	s = sanitize(s)
-	runes := []rune(s)
-	if lipgloss.Width(s) <= width {
-		return s
-	}
-
-	for len(runes) > 0 && lipgloss.Width(string(runes))+1 > width {
-		runes = runes[1:]
-	}
-
-	return "~" + string(runes)
-}
-
 var _ tea.Model = (*Model)(nil)
 
 // renderInput draws the input line with a block cursor, scrolled sideways so

@@ -582,27 +582,11 @@ func SearchPage(
 // among its results, as YouTube shows one or two near the top.
 const maxMixedChannels = 2
 
-// runQuery runs one yt-dlp search and streams its results. source is a
-// "ytsearchN:query" spec or a results-page URL; listEnd limits how many
-// entries a URL returns (a ytsearch spec carries its own count, so it is 0).
-func runQuery(
-	ctx context.Context,
-	source string,
-	listEnd int,
-	loc locale.Locale,
-	order ranking,
-	channel *topChannel,
-	hidden map[media.Kind]bool,
-	seen *sync.Map,
-	uniqueCount *atomic.Int64,
-	emit func(Event),
-) queryResult {
-	return runQueryFrom(ctx, source, 0, listEnd, loc, order, channel, hidden, seen, uniqueCount, emit)
-}
-
-// runQueryFrom is runQuery for the entries listStart to listEnd of source, both
-// counted from 1. A listStart of 0 starts at the first one. Ranks continue from
-// the entries before listStart, so a later page sorts after an earlier one.
+// runQueryFrom runs one yt-dlp search and streams its results. source is a
+// "ytsearchN:query" spec or a results-page URL. It reads the entries listStart
+// to listEnd, both counted from 1; a listStart of 0 starts at the first one.
+// Ranks continue from the entries before listStart, so a later page sorts after
+// an earlier one.
 func runQueryFrom(
 	ctx context.Context,
 	source string,
@@ -890,25 +874,10 @@ func playlistSearchURL(query string) string {
 	return resultsURL(query, Filters{Type: TypePlaylists})
 }
 
-// runEntryQuery emits the entries of source that want accepts, which are
-// playlists or channels: runQuery drops those. The size and first videos of a
-// playlist come later, from a detail lookup of the selected playlist.
-func runEntryQuery(
-	ctx context.Context,
-	source string,
-	limit int,
-	loc locale.Locale,
-	order ranking,
-	want func(media.Video) bool,
-	seen *sync.Map,
-	uniqueCount *atomic.Int64,
-	emit func(Event),
-) queryResult {
-	return runEntryQueryFrom(ctx, source, 0, limit, loc, order, want, seen, uniqueCount, emit)
-}
-
-// runEntryQueryFrom is runEntryQuery for the entries start to limit of source,
-// counted from 1. A start of 0 starts at the first one.
+// runEntryQueryFrom emits the entries start to limit of source (counted from 1,
+// a start of 0 is the first one) that want accepts, which are playlists or
+// channels: runQueryFrom drops those. The size and first videos of a playlist
+// come later, from a detail lookup of the selected playlist.
 func runEntryQueryFrom(
 	ctx context.Context,
 	source string,

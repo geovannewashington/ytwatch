@@ -79,8 +79,6 @@ type skipped struct {
 	playlists, channels, live, unplayable int
 }
 
-func (s skipped) total() int { return s.playlists + s.channels + s.live + s.unplayable }
-
 // text says what was skipped, such as "skipped 2 playlists, 1 live stream".
 func (s skipped) text() string {
 	var parts []string
