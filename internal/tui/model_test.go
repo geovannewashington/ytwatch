@@ -1579,9 +1579,13 @@ func TestCOpensTheChannelOfTheSelectedVideo(t *testing.T) {
 	m.ranks = []int{0, 10}
 	m.searchDone, m.metadataDone = true, true
 
+	// c shows the channel as a card first, with its logo and description.
 	cmd := m.handleKey(runeKey('c'))
-	if cmd == nil || len(m.parents) != 1 || m.channel == nil {
-		t.Fatalf("c should open the channel: cmd=%v parents=%d", cmd != nil, len(m.parents))
+	if cmd == nil || len(m.parents) != 1 || m.channel != nil || len(m.items) != 1 || !m.items[0].IsChannel() || m.items[0].Title != "The X" {
+		t.Fatalf("c should show the channel card: cmd=%v parents=%d items=%+v", cmd != nil, len(m.parents), m.items)
+	}
+	if cmd = m.handleKey(runeKey('c')); cmd == nil || len(m.parents) != 1 || m.channel == nil {
+		t.Fatalf("c on the card should open the channel, replacing it: cmd=%v parents=%d", cmd != nil, len(m.parents))
 	}
 	if m.channel.url != "https://www.youtube.com/@x" || m.channel.name != "The X" || m.channel.tab != youtube.ChannelVideos {
 		t.Fatalf("channel = %+v", *m.channel)
@@ -1607,6 +1611,7 @@ func TestCOpensTheChannelOfTheSelectedVideo(t *testing.T) {
 	// The channel ID is enough.
 	m3 := New("test")
 	m3.items = []media.Video{{ID: "video0003", ChannelID: "UCZwW2PXNovXy_xUIhmYv7cg"}}
+	m3.handleKey(runeKey('c'))
 	m3.handleKey(runeKey('c'))
 	m3.cancel()
 	if m3.channel == nil || m3.channel.url != testChannelURL {
@@ -1652,6 +1657,7 @@ func TestTabSwitchesTheChannelTabAndEscComesBack(t *testing.T) {
 	m.searchDone, m.metadataDone = true, true
 
 	m.selected = 0
+	m.handleKey(runeKey('c'))
 	m.handleKey(runeKey('c'))
 	m.handleSearchEvent(youtube.Event{Kind: youtube.EventResult, Video: media.Video{ID: "inside0001", Title: "Inside"}, Rank: 0})
 	if len(m.items) != 1 || len(m.parents) != 1 {
@@ -1776,6 +1782,7 @@ func TestCInsideTheOpenChannelDoesNotOpenItAgain(t *testing.T) {
 	m.searchDone, m.metadataDone = true, true
 
 	m.handleKey(runeKey('c'))
+	m.handleKey(runeKey('c'))
 	if m.channel == nil || len(m.parents) != 1 {
 		t.Fatalf("c should open the channel: %+v parents=%d", m.channel, len(m.parents))
 	}
@@ -1795,6 +1802,7 @@ func TestCInsideTheOpenChannelDoesNotOpenItAgain(t *testing.T) {
 
 	// Another channel opens on top.
 	m.items[0] = media.Video{ID: "other00001", Title: "Other", ChannelURL: "https://www.youtube.com/@y"}
+	m.handleKey(runeKey('c'))
 	if cmd := m.handleKey(runeKey('c')); cmd == nil || len(m.parents) != 2 || m.channel.url != "https://www.youtube.com/@y" {
 		t.Fatalf("c on another channel: parents=%d channel=%+v", len(m.parents), m.channel)
 	}
@@ -1806,6 +1814,7 @@ func TestTheChannelPageLimitsTheTabs(t *testing.T) {
 	m.width, m.height = 120, 30
 	m.items, m.ranks = []media.Video{{ID: "video0001", Title: "One", ChannelURL: "https://www.youtube.com/@x"}}, []int{0}
 	m.query = "golang"
+	m.handleKey(runeKey('c'))
 	m.handleKey(runeKey('c'))
 
 	// The answer for a channel that is not open any more is dropped.
@@ -1848,6 +1857,7 @@ func TestAltDigitsJumpToAChannelTab(t *testing.T) {
 	m.width, m.height = 120, 30
 	m.items, m.ranks = []media.Video{{ID: "video0001", Title: "One", ChannelURL: "https://www.youtube.com/@x"}}, []int{0}
 	m.handleKey(runeKey('c'))
+	m.handleKey(runeKey('c'))
 	m.cancel()
 	m.channel.tabs = []int{youtube.ChannelVideos, youtube.ChannelPodcasts, youtube.ChannelPlaylists}
 
@@ -1879,6 +1889,7 @@ func TestACountBeforeTabJumpsToThatChannelTab(t *testing.T) {
 	m := New("test")
 	m.width, m.height = 120, 30
 	m.items, m.ranks = []media.Video{{ID: "video0001", Title: "One", ChannelURL: "https://www.youtube.com/@x"}}, []int{0}
+	m.handleKey(runeKey('c'))
 	m.handleKey(runeKey('c'))
 	m.cancel()
 	m.channel.tabs = []int{youtube.ChannelVideos, youtube.ChannelShorts, youtube.ChannelPlaylists}
@@ -1914,6 +1925,7 @@ func TestTheChannelHeaderShowsTheHandleAndTheTabBarTopsTheResultsPane(t *testing
 	m.query = "golang"
 	height, page := m.bodyHeight(), m.pageSize()
 	m.handleKey(runeKey('c'))
+	m.handleKey(runeKey('c'))
 	m.cancel()
 
 	header := m.renderHeader()
@@ -1931,6 +1943,7 @@ func TestTheChannelHeaderShowsTheHandleAndTheTabBarTopsTheResultsPane(t *testing
 	// The page can give a handle the link did not have.
 	m2 := New("test")
 	m2.items, m2.ranks = []media.Video{{ID: "video0001", Title: "One", Channel: "The X", ChannelURL: testChannelURL}}, []int{0}
+	m2.handleKey(runeKey('c'))
 	m2.handleKey(runeKey('c'))
 	m2.cancel()
 	m2.applyChannelInfo(channelInfoMsg{url: testChannelURL, info: youtube.ChannelInfo{ID: testChannelID, Handle: "@TheX", Tabs: []int{youtube.ChannelVideos}}})
@@ -3199,5 +3212,33 @@ func TestGGScrollsTheDescriptionWhileCommentsAreOpen(t *testing.T) {
 	m.handleCommentsKey(runeKey('G'))
 	if m.previewScroll != m.previewMaxScroll() {
 		t.Fatalf("G scroll = %d, want %d", m.previewScroll, m.previewMaxScroll())
+	}
+}
+
+func TestTheChannelCardGetsItsLogoAndDescriptionAndEscGoesBack(t *testing.T) {
+	m := New("test")
+	m.width, m.height = 120, 30
+	m.items = []media.Video{{ID: "video0001", Title: "One", Channel: "The X", ChannelID: testChannelID, ChannelURL: testChannelURL}}
+	m.searchDone, m.metadataDone = true, true
+
+	m.handleKey(runeKey('c'))
+	m.channelDescs[testChannelID] = descAsked // the read the card started
+	m.applyChannelDescription(channelDescMsg{id: testChannelID, text: "All about X", avatar: "https://yt3.ggpht.com/logo"})
+	card := m.items[0]
+	if card.Description != "All about X" || card.Thumbnail != "https://yt3.ggpht.com/logo" {
+		t.Fatalf("the card should have the description and the logo: %+v", card)
+	}
+
+	// A channel result that has a picture keeps it.
+	m.items[0].Thumbnail = "https://yt3.ggpht.com/mine"
+	m.channelDescs[testChannelID] = descAsked
+	m.applyChannelDescription(channelDescMsg{id: testChannelID, avatar: "https://yt3.ggpht.com/other"})
+	if m.items[0].Thumbnail != "https://yt3.ggpht.com/mine" {
+		t.Fatalf("the picture was replaced: %q", m.items[0].Thumbnail)
+	}
+
+	m.handleKey(tea.KeyMsg{Type: tea.KeyEsc})
+	if len(m.parents) != 0 || len(m.items) != 1 || m.items[0].ID != "video0001" || m.card != "" {
+		t.Fatalf("Esc should bring the results back: parents=%d items=%+v", len(m.parents), m.items)
 	}
 }

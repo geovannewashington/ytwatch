@@ -269,7 +269,7 @@ func TestParseChannelPageReadsTheTabsTheChannelHas(t *testing.T) {
 	tab := func(path string) string {
 		return `{"tabRenderer":{"endpoint":{"commandMetadata":{"webCommandMetadata":{"url":"/@x/` + path + `"}}}}}`
 	}
-	page := []byte(`<script>var ytInitialData = {"metadata":{"channelMetadataRenderer":{"title":"The X","externalId":"UCthex","vanityChannelUrl":"http://www.youtube.com/@TheX"}},` +
+	page := []byte(`<script>var ytInitialData = {"metadata":{"channelMetadataRenderer":{"title":"The X","externalId":"UCthex","vanityChannelUrl":"http://www.youtube.com/@TheX","avatar":{"thumbnails":[{"url":"https://yt3.ggpht.com/logo"}]}}},` +
 		`"contents":{"twoColumnBrowseResultsRenderer":{"tabs":[` +
 		tab("featured") + `,` + tab("playlists") + `,` + tab("videos") + `,` + tab("podcasts") + `,` + tab("posts") +
 		`,{"expandableTabRenderer":{}}]}}};</script>`)
@@ -277,6 +277,9 @@ func TestParseChannelPageReadsTheTabsTheChannelHas(t *testing.T) {
 	info, err := parseChannelPage(page)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if info.Avatar != "https://yt3.ggpht.com/logo" {
+		t.Errorf("avatar = %q", info.Avatar)
 	}
 	if info.ID != "UCthex" || info.Name != "The X" || info.Handle != "@TheX" ||
 		!slices.Equal(info.Tabs, []int{ChannelVideos, ChannelPodcasts, ChannelPlaylists}) {

@@ -70,9 +70,10 @@ type channelInfoMsg struct {
 
 // channelDescMsg is the whole description of channel id, read from its page.
 type channelDescMsg struct {
-	id   string
-	text string
-	err  error
+	id     string
+	text   string
+	avatar string
+	err    error
 }
 
 // States of the lookup of the description of a channel result.
@@ -213,6 +214,8 @@ type Model struct {
 	showFilters bool
 	quality     string // see package quality
 	showQuality bool
+	// card is the ID of the channel card that c shows before the channel.
+	card string
 	// The format menu (before a download) and the downloads panel (D).
 	showFormats   bool
 	showDownloads bool
@@ -830,21 +833,35 @@ func (m *Model) fetchChannelDescription(id string) tea.Cmd {
 
 	return func() tea.Msg {
 		info, err := youtube.FetchChannelInfo(ctx, address, loc)
-		return channelDescMsg{id: id, text: info.Description, err: err}
+		return channelDescMsg{id: id, text: info.Description, avatar: info.Avatar, err: err}
 	}
 }
 
 // applyChannelDescription puts the whole description in the result.
-func (m *Model) applyChannelDescription(msg channelDescMsg) {
+func (m *Model) applyChannelDescription(msg channelDescMsg) tea.Cmd {
 	if m.channelDescs[msg.id] != descAsked {
-		return
+		return nil
 	}
 	m.channelDescs[msg.id] = descDone
-	if msg.err != nil || strings.TrimSpace(msg.text) == "" {
-		return
+	if msg.err != nil {
+		return nil
 	}
 
-	m.eachCopy(msg.id, func(v *media.Video) { v.Description = msg.text })
+	m.eachCopy(msg.id, func(v *media.Video) {
+		if text := strings.TrimSpace(msg.text); text != "" {
+			v.Description = msg.text
+		}
+		// The card of a channel opened with c has no logo until its page is read.
+		if v.Thumbnail == "" && len(v.Thumbnails) == 0 {
+			v.Thumbnail = msg.avatar
+		}
+	})
+
+	if v, ok := m.selectedVideo(); ok && v.ID == msg.id {
+		return m.scheduleThumbnail()
+	}
+
+	return nil
 }
 
 // pushResults remembers the list on screen, to return to it with Esc.
@@ -958,10 +975,15 @@ func (m *Model) openSelectedChannel() tea.Cmd {
 		return nil
 	}
 
-	name, id := v.Channel, v.ChannelID
-	if v.IsChannel() {
-		name, id = v.Title, v.ID
+	if !v.IsChannel() {
+		return m.showChannelCard(v, url)
 	}
+
+	if m.card == v.ID && len(m.parents) > 0 {
+		m.closePlaylist() // the card is replaced by the channel, so Esc skips it
+	}
+
+	name, id := v.Title, v.ID
 
 	cmd := m.openChannel(url, name, id)
 	if v.IsChannel() && strings.HasPrefix(v.UploaderID, "@") {
@@ -969,6 +991,34 @@ func (m *Model) openSelectedChannel() tea.Cmd {
 	}
 
 	return cmd
+}
+
+// showChannelCard shows the channel of video v as a result of its own, with its
+// logo and description in the preview, before its videos. Enter opens them,
+// and Esc goes back to the results.
+func (m *Model) showChannelCard(v media.Video, url string) tea.Cmd {
+	m.clearNarrow()
+	m.pushResults()
+	if m.searchCancel != nil {
+		m.searchCancel()
+	}
+	m.generation++ // late events of the old list are ignored
+
+	id := v.ChannelID
+	if id == "" {
+		id = url
+	}
+	m.card = id
+	delete(m.channelDescs, id) // read the page again: this card has nothing yet
+	card := media.Video{ID: id, Title: v.Channel, WebpageURL: url, ChannelVerified: v.ChannelVerified}
+	m.items, m.ranks, m.selected, m.top, m.listTitle = []media.Video{card}, nil, 0, 0, ""
+	m.channel, m.pager, m.resultCap = nil, nil, 0
+	m.searching, m.searchDone, m.metadataDone, m.searchError = false, true, true, ""
+	m.hiddenVideos = 0
+	m.endVisual()
+	m.status = "Channel" + noteMark + "Enter opens its videos, Esc goes back"
+
+	return tea.Batch(m.fetchChannelDescription(id), m.scheduleThumbnail())
 }
 
 // openPlaylist lists the videos of playlist v. Esc returns to the results.
@@ -1004,6 +1054,7 @@ func (m *Model) closePlaylist() tea.Cmd {
 
 	last := m.parents[len(m.parents)-1]
 	m.parents = m.parents[:len(m.parents)-1]
+	m.card = ""
 	m.items, m.ranks, m.selected, m.top, m.listTitle = last.items, last.ranks, last.selected, last.top, last.title
 	m.channel = last.channel
 	m.pager, m.resultCap = last.pager, last.resultCap
@@ -1137,8 +1188,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.fetchChannelDescription(msg.id)
 
 	case channelDescMsg:
-		m.applyChannelDescription(msg)
-		return m, nil
+		return m, m.applyChannelDescription(msg)
 
 	case searchClosedMsg:
 		if msg.generation == m.generation {

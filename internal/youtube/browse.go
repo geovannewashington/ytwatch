@@ -132,6 +132,8 @@ type ChannelInfo struct {
 	// Description is the whole description of the channel, which a search
 	// result only has the start of.
 	Description string
+	// Avatar is the URL of the logo of the channel, "" when the page has none.
+	Avatar string
 	// Tabs are the tabs the channel has, in the order of ChannelTabs.
 	Tabs []int
 }
@@ -144,6 +146,11 @@ type channelData struct {
 			ExternalID string `json:"externalId"`
 			VanityURL  string `json:"vanityChannelUrl"`
 			Desc       string `json:"description"`
+			Avatar     struct {
+				Thumbnails []struct {
+					URL string `json:"url"`
+				} `json:"thumbnails"`
+			} `json:"avatar"`
 		} `json:"channelMetadataRenderer"`
 	} `json:"metadata"`
 	Contents struct {
@@ -207,6 +214,9 @@ func parseChannelPage(page []byte) (ChannelInfo, error) {
 		Handle: HandleOf(data.Metadata.Channel.VanityURL),
 
 		Description: data.Metadata.Channel.Desc,
+	}
+	if logos := data.Metadata.Channel.Avatar.Thumbnails; len(logos) > 0 {
+		info.Avatar = logos[0].URL
 	}
 	for tab, p := range channelTabPaths {
 		if has[p] {
