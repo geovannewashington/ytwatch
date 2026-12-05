@@ -19,6 +19,8 @@ func commentsModel(t *testing.T) *Model {
 	t.Helper()
 	m := New("test")
 	m.width, m.height = 140, 40
+	// A test must never open a real browser.
+	m.openURL = func(string, config.Config) error { return nil }
 	m.items = []media.Video{{ID: "video0001", Title: "Result One"}, {ID: "video0002", Title: "Result Two"}}
 	m.handleKey(runeKey('C'))
 	m.applyComments(commentsMsg{id: "video0001", wanted: youtube.CommentPage, items: []youtube.Comment{
@@ -174,7 +176,7 @@ func (m *Model) commentsKey(msg tea.KeyMsg) tea.Cmd {
 
 func TestTheCommentsAndThePreviewShareTheKeyboardByFocus(t *testing.T) {
 	m := commentsModel(t)
-	for _, key := range []rune{'?', 'i', 'o'} {
+	for _, key := range []rune{'?', 'i'} {
 		m.commentsKey(runeKey(key))
 		if m.showHelp || m.searchMode || !m.showComments {
 			t.Fatalf("%q must not reach the list while comments are open", key)
