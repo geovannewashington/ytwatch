@@ -306,6 +306,8 @@ func (m *Model) handleCommentsKey(msg tea.KeyMsg) tea.Cmd {
 		return m.resizePanes(-shareStep)
 	case "right":
 		return m.resizePanes(shareStep)
+	case "=":
+		return m.resetPanes()
 	case "/":
 		if m.focus == resultsPane {
 			c.finding = true

@@ -1965,6 +1965,9 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 	case "right":
 		return m.resizePanes(shareStep)
 
+	case "=":
+		return m.resetPanes()
+
 	case "h":
 		m.focus = resultsPane
 		return nil
@@ -2684,6 +2687,24 @@ func (m *Model) resizePanes(step int) tea.Cmd {
 
 	m.leftShare = min(max(m.paneShare()+step, config.MinResultsWidth), config.MaxResultsWidth)
 	m.status = fmt.Sprintf("Results pane at %d%%", m.leftShare) + noteMark + "not saved, see results_width in [ui] in docs/configuration.md"
+
+	return m.redrawPanes()
+}
+
+// resetPanes puts the border back where the config has it (results_width).
+func (m *Model) resetPanes() tea.Cmd {
+	if m.width < wideWidth || len(m.items) == 0 {
+		return nil
+	}
+
+	m.leftShare = m.cfg.UI.ResultsWidth
+	m.status = fmt.Sprintf("Results pane back to %d%%", m.paneShare())
+
+	return m.redrawPanes()
+}
+
+// redrawPanes lays out the panes again after the border moved.
+func (m *Model) redrawPanes() tea.Cmd {
 	m.keepSelectionVisible()
 	m.scrollPreview(0)
 	m.showSelectedThumbnail()
@@ -4177,7 +4198,7 @@ func (m *Model) renderHelp() string {
 	// Tab, PageUp and so on) are left out on purpose.
 	rows := [][2]string{
 		{"j k", "Move through the results"},
-		{"h l  ← →", "Switch panes · resize them"},
+		{"h l  ← →", "Switch panes · resize them · = resets"},
 		{"Enter  B", "Play (all of a playlist) / browse a playlist"},
 		{"c  Tab", "Open the channel of a video / switch its tabs (3 Tab: tab 3)"},
 		{"s  gh", "Play from the start / open the history"},

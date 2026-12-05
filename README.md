@@ -91,6 +91,7 @@ a search that starts with a hyphen.
 | `i` | Search (it edits the last one; `r` repeats it, `f` sets search filters) |
 | `/` | Find in the results you have, or in the comments (`Esc` clears) |
 | `j` `k` `h` `l` | Move / switch between results and preview |
+| `←` `→` `=` | Resize the panes / back to the configured split |
 | `Enter` `s` | Play / play from the start (on a channel: open it) |
 | `gh` | History: the videos you played, the last one first, with how far you got |
 | `c` `Tab` | Open the channel of the video / next channel tab (`Shift-Tab` previous, `3` `Tab` or `Alt-3` opens tab 3) |

@@ -3242,3 +3242,39 @@ func TestTheChannelCardGetsItsLogoAndDescriptionAndEscGoesBack(t *testing.T) {
 		t.Fatalf("Esc should bring the results back: parents=%d items=%+v", len(m.parents), m.items)
 	}
 }
+
+func TestEqualsPutsThePanesBackToTheConfiguredSplit(t *testing.T) {
+	cfg := config.Default()
+	cfg.UI.ResultsWidth = 60
+	m := New("test")
+	m.width, m.height = 120, 30
+	m.SetConfig(cfg)
+	m.items = sampleVideos()
+
+	m.handleKey(tea.KeyMsg{Type: tea.KeyLeft})
+	m.handleKey(tea.KeyMsg{Type: tea.KeyLeft})
+	if m.paneShare() != 60-2*shareStep {
+		t.Fatalf("share = %d", m.paneShare())
+	}
+	m.handleKey(runeKey('='))
+	if m.paneShare() != 60 || !strings.Contains(m.status, "back to 60%") {
+		t.Fatalf("= should restore the configured 60%%: share=%d status=%q", m.paneShare(), m.status)
+	}
+
+	// It works with the comments open too.
+	m.handleKey(tea.KeyMsg{Type: tea.KeyRight})
+	m.showComments = true
+	m.handleCommentsKey(runeKey('='))
+	if m.paneShare() != 60 {
+		t.Fatalf("share in the comments = %d", m.paneShare())
+	}
+
+	// One pane only: nothing to reset.
+	m.width = 60
+	m.leftShare = 40
+	m.showComments = false
+	m.handleKey(runeKey('='))
+	if m.leftShare != 40 {
+		t.Fatalf("a narrow terminal must not change the split: %d", m.leftShare)
+	}
+}
