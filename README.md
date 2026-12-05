@@ -51,7 +51,8 @@ for finding new, ordinary content on purpose.
 - **Links in the description:** `3o` opens link 3, `1y` copies link 1. The idea
   comes from [Newsraft](https://codeberg.org/newsraft/newsraft).
 - **Queue and download:** select several results with `V`, then play or
-  download them, as video or audio only.
+  download them, as video or audio only. Pick the file type (mp4 by default),
+  and pause a download: it continues after you restart ytwatch.
 - **Made for Vim users, and rice-friendly:** `hjkl`, counts like `5j`, 8 color
   themes (`terminal` by default, which follows pywal) and 7 others.
 
@@ -91,7 +92,7 @@ a search that starts with a hyphen.
 | `i` | Search (it edits the last one; `r` repeats it, `f` sets search filters) |
 | `/` | Find in the results you have, or in the comments (`Esc` clears) |
 | `j` `k` `h` `l` | Move / switch between results and preview |
-| `←` `→` `=` | Resize the panes / back to the configured split |
+| `←` `→` `=` | Resize the panes / reset the size |
 | `Enter` `s` | Play / play from the start (on a channel: open it) |
 | `gh` | History: the videos you played, the last one first, with how far you got |
 | `c` `Tab` | Open the channel of the video / next channel tab (`Shift-Tab` previous, `3` `Tab` or `Alt-3` opens tab 3) |

@@ -596,7 +596,7 @@ func (m *Model) renderComments(width, height int) string {
 		}
 		lines = append(lines, c.visibleLines(rows, width, room)...)
 		if c.more { // known only after the draw
-			lines[1] = metaStyle.Render(truncate(strings.Join(append(info, "[j] reads on"), " · "), width))
+			lines[1] = metaStyle.Render(truncate(strings.Join(append(info, "j reads on"), " · "), width))
 		}
 	}
 

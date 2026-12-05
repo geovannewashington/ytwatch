@@ -130,7 +130,7 @@ func (m *Model) renderFormats() string {
 		note = fmt.Sprintf("%d selected · ", len(m.pendingVideos)) + note
 	}
 	b.WriteString("\n" + metaStyle.Render(note) + "\n\n")
-	b.WriteString(helpStyle.Render("[j] [k] option · [Enter] choose · [Esc] cancel"))
+	b.WriteString(helpStyle.Render("[j/k] option · [Enter] choose · [Esc] cancel"))
 
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, helpBoxStyle.Render(b.String()))
 }

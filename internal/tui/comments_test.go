@@ -439,7 +439,7 @@ func TestALongCommentIsReadByScrollingInsideIt(t *testing.T) {
 	}})
 
 	out := m.View()
-	if !strings.Contains(out, "line-01") || strings.Contains(out, "line-60") || !strings.Contains(out, "[j] reads on") {
+	if !strings.Contains(out, "line-01") || strings.Contains(out, "line-60") || !strings.Contains(out, "j reads on") {
 		t.Fatalf("the start shows, the end does not yet:\n%s", out)
 	}
 
@@ -452,7 +452,7 @@ func TestALongCommentIsReadByScrollingInsideIt(t *testing.T) {
 	// j must reach the last line before it moves to the next comment.
 	m.comments.cursor = commentRow{0, -1}
 	m.comments.skip, m.comments.skipFor = 0, commentRow{0, -1}
-	for strings.Contains(m.View(), "[j] reads on") {
+	for strings.Contains(m.View(), "j reads on") {
 		m.commentsKey(runeKey('j'))
 		if m.comments.cursor.thread != 0 {
 			t.Fatal("j left the comment before its end was shown")

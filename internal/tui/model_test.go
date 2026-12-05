@@ -504,7 +504,7 @@ func TestFilterMenuFitsTheTerminal(t *testing.T) {
 				t.Errorf("%v: line %d is %d wide", size, i, w)
 			}
 		}
-		for _, want := range []string{"SEARCH FILTERS", "DURATION", "UPLOAD DATE", "● Playlists", "● Over 20 minutes", "● This year", "What to search for", "Esc cancel"} {
+		for _, want := range []string{"SEARCH FILTERS", "DURATION", "UPLOAD DATE", "● Playlists", "● Over 20 minutes", "● This year", "What to search for", "[Esc] cancel"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("%v: menu is missing %q", size, want)
 			}
@@ -671,7 +671,7 @@ func TestQualityMenuPicksAndShowsInTheFooter(t *testing.T) {
 		t.Fatal("Q should open the quality menu")
 	}
 	out := m.View()
-	for _, want := range []string{"VIDEO QUALITY", "Best for your screen", "2160p", "360p", "biggest screen", "Esc cancel"} {
+	for _, want := range []string{"VIDEO QUALITY", "Best for your screen", "2160p", "360p", "biggest screen", "[Esc] cancel"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("menu is missing %q", want)
 		}
@@ -3161,7 +3161,7 @@ func TestStatusBarShowsTheDownloadOnTheLeft(t *testing.T) {
 
 	// Paused: nothing runs, the entries wait.
 	m.downloading, m.dlProgress, m.status = map[string]string{}, map[string]*atomic.Int32{}, ""
-	if out := m.renderFooter(); !strings.Contains(out, "Paused 2 downloads") || !strings.Contains(out, "[D] to resume") {
+	if out := m.renderFooter(); !strings.Contains(out, "Paused 2 downloads") || !strings.Contains(out, "D, then p to resume") {
 		t.Errorf("paused line missing: %q", out)
 	}
 }

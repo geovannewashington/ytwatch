@@ -55,7 +55,7 @@ command that installs what is missing.
 |---|---|
 | `yt-dlp` | searching and downloading. Keep it up to date, because YouTube changes often |
 | `mpv` | playing |
-| `ffmpeg` | merging video and audio in downloads. Without it you get two separate files |
+| `ffmpeg` | merging video and audio in downloads, and converting audio to mp3, opus, flac or wav. Without it you get two separate files |
 | `ueberzugpp` (optional) | sharp thumbnails outside kitty and Ghostty. Without it they are half-blocks |
 | a web browser | links and the live chat |
 | `wl-clipboard` (Wayland) or `xclip` / `xsel` (X11) | copying links |

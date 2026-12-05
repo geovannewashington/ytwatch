@@ -43,11 +43,12 @@ type helpSection struct {
 }
 
 // requirements are the programs ytwatch needs. All of them are required:
-// without ffmpeg a video download is saved as two files that are not merged.
+// without ffmpeg a video download is saved as two files that are not merged,
+// and audio is not converted.
 var requirements = []helpRow{
 	{"yt-dlp", "finds the videos and downloads them"},
 	{"mpv", "plays them"},
-	{"ffmpeg", "merges video and audio in downloads"},
+	{"ffmpeg", "merges video and audio, converts audio"},
 	{"a web browser", "opens links and the live chat"},
 	{"wl-clipboard (Wayland)", "copies links (on X11: xclip or xsel)"},
 	{"wmctrl (X11, not i3)", "moves the mpv and chat windows to a workspace"},
@@ -97,6 +98,7 @@ func usageText(version string, r *lipgloss.Renderer, t theme.Theme) string {
 			{"/", "find in the results or the comments (Esc clears)"},
 			{"f", "search filters: type, duration, date, license"},
 			{"Enter", "play (on a channel: open it)"},
+			{"d  D", "download (pick the format) / downloads panel"},
 			{"← → =", "resize the panes / reset the size"},
 			{"C", "read the comments"},
 			{"gh", "history"},
@@ -108,7 +110,7 @@ func usageText(version string, r *lipgloss.Renderer, t theme.Theme) string {
 		}},
 		{"CONFIG", []helpRow{
 			{"~/.config/ytwatch/config.toml", ""},
-			{"", "theme, workspaces, mpv args, download folder, link handlers, thumbnails"},
+			{"", "theme, workspaces, mpv args, downloads, link handlers, thumbnails"},
 		}},
 	}
 

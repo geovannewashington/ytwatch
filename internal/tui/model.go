@@ -416,7 +416,7 @@ func (m *Model) SetKitty(k *preview.Kitty, detected bool) {
 func (m *Model) Init() tea.Cmd {
 	var cmds []tea.Cmd
 	if n := len(m.unfinished); n > 0 {
-		m.status = fmt.Sprintf("%d unfinished downloads%sD to resume", n, noteMark)
+		m.status = fmt.Sprintf("%d unfinished downloads%sD, then p to resume", n, noteMark)
 	}
 	if m.launchHistory {
 		if cmd := m.openHistory(); cmd != nil {
@@ -1370,7 +1370,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Paused: the entry stays in the queue, and yt-dlp resumes the
 			// partial file when D starts it again.
 			if m.ctx.Err() == nil {
-				m.status = "Download paused" + noteMark + "D to resume"
+				m.status = "Download paused" + noteMark + "D, then p to resume"
 			}
 		case msg.err != nil:
 			// It stays in the queue: the files are kept, and p tries again.
@@ -4123,7 +4123,7 @@ func (m *Model) renderQuality() string {
 	}
 	b.WriteString("\n" + metaStyle.Render("Best for your screen: the highest quality that\nyour biggest screen can show, never more.") + "\n")
 	b.WriteString("\n" + metaStyle.Render("Applies to playing and downloading.") + "\n\n")
-	b.WriteString(helpStyle.Render("j/k option · Enter choose · Esc cancel"))
+	b.WriteString(helpStyle.Render("[j/k] option · [Enter] choose · [Esc] cancel"))
 
 	box := helpBoxStyle.Render(b.String())
 
@@ -4186,7 +4186,7 @@ func (m *Model) renderFilters() string {
 	}
 
 	b.WriteString(metaStyle.Render(truncate(help, filterColumnWidth*len(columns))) + "\n")
-	b.WriteString(helpStyle.Render("j/k option · h/l column · Enter search · x reset · Esc cancel"))
+	b.WriteString(helpStyle.Render("[j/k] option · [h/l] column · [Enter] search · [x] reset · [Esc] cancel"))
 
 	box := helpBoxStyle.Render(b.String())
 
@@ -4206,8 +4206,8 @@ func (m *Model) renderHelp() string {
 		{"/  i  r", "Find in results or comments / edit search / repeat it"},
 		{"f", "Search filters: type, duration, date, license"},
 		{"V  Space", "Select a range / mark one · Enter plays, d downloads"},
-		{"d  D  a  Q", "Download / downloads list / audio only / quality"},
-		{"u", "Undo a play or download (10 s) · Esc, Ctrl+C too"},
+		{"d  D  a  Q", "Download / downloads panel / audio only / quality"},
+		{"u", "Undo a play, or pause a download (10 s)"},
 		{"o  y  C", "Open / copy a link (3o: link 3) · read comments"},
 		{"t", "Next color theme"},
 		{"?  q", "Close this help / quit"},
@@ -4584,7 +4584,7 @@ func (m *Model) downloadStatus(status string) (text, suffix string, ok bool) {
 			noun = "download"
 		}
 
-		return fmt.Sprintf("Paused %d %s%s[D] to resume", len(m.unfinished), noun, noteMark), "", true
+		return fmt.Sprintf("Paused %d %s%sD, then p to resume", len(m.unfinished), noun, noteMark), "", true
 	}
 
 	if status != "" && (strings.Contains(status, undoNote) || !hasAnyPrefix(status, downloadPrefixes)) {
