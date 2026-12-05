@@ -314,13 +314,15 @@ type Model struct {
 	unfinished []download.Entry
 	queuePath  string
 	// dlCtx covers every running download, so D can pause them all.
-	dlCtx        context.Context
-	dlStop       context.CancelFunc
-	dlWG         sync.WaitGroup
-	audioOnly    bool
-	chatOpened   map[string]bool
-	spinnerFrame int
-	animating    bool
+	dlCtx  context.Context
+	dlStop context.CancelFunc
+	dlWG   sync.WaitGroup
+	// dlTotal and dlDone count the downloads of the current run, for "2 of 5".
+	dlTotal, dlDone int
+	audioOnly       bool
+	chatOpened      map[string]bool
+	spinnerFrame    int
+	animating       bool
 
 	marqueeID   string
 	marqueeStep int
@@ -1305,6 +1307,14 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case downloadDoneMsg:
 		delete(m.downloading, msg.id)
 		delete(m.dlProgress, msg.id)
+		if errors.Is(msg.err, context.Canceled) {
+			m.dlTotal-- // paused: it is not part of the "N of M" any more
+		} else {
+			m.dlDone++
+		}
+		if len(m.downloading) == 0 {
+			m.dlTotal, m.dlDone = 0, 0
+		}
 		switch {
 		case errors.Is(msg.err, context.Canceled):
 			// Paused: the entry stays in the queue, and yt-dlp resumes the
@@ -3150,6 +3160,7 @@ func (m *Model) runDownloads(jobs []downloadJob) tea.Cmd {
 		return nil
 	}
 
+	m.dlTotal += len(cmds)
 	m.undo = &undoAction{label: "download", until: time.Now().Add(undoWindow), cancel: stop}
 	if len(cmds) == 1 {
 		m.status = "Downloading" + noteMark + clean(last.Title)
@@ -3933,6 +3944,13 @@ func (m *Model) renderFooter() string {
 		prefix = ""
 	}
 
+	suffix := ""
+	if !m.confirmQuit && len(m.playing) == 0 && !m.selecting() && (m.searchError == "" || len(m.items) > 0) {
+		if text, bar, ok := m.downloadStatus(status); ok {
+			status, suffix = text, bar
+		}
+	}
+
 	var tags []string
 	if summary := m.filters.Summary(); summary != "" {
 		tags = append(tags, truncate(strings.ReplaceAll(summary, ", ", " · "), max(10, m.width/3)))
@@ -3946,19 +3964,11 @@ func (m *Model) renderFooter() string {
 		tags = append(tags, "♪ audio")
 	}
 
-	if len(m.downloading) > 0 {
-		tags = append(tags, fmt.Sprintf("▶ %d %d%%", len(m.downloading), m.downloadPercent()))
-	}
-
-	if paused := len(m.unfinished) - len(m.downloading); paused > 0 {
-		tags = append(tags, fmt.Sprintf("⏸ %d", paused))
-	}
-
 	tags = append(tags, fmt.Sprintf("%d/%d", min(m.selected+1, len(m.items)), len(m.items)))
 
 	right := footerStyle.Render(strings.Join(tags, " · "))
-	leftWidth := max(10, m.width-lipgloss.Width(right)-2-lipgloss.Width(prefix))
-	left := prefix + renderStatus(status, style, leftWidth)
+	leftWidth := max(10, m.width-lipgloss.Width(right)-2-lipgloss.Width(prefix)-lipgloss.Width(suffix))
+	left := prefix + renderStatus(status, style, leftWidth) + suffix
 
 	return left + "  " + right
 }
@@ -4486,13 +4496,46 @@ func renderStatus(status string, style lipgloss.Style, width int) string {
 	return out + strings.Repeat(" ", max(0, width-used))
 }
 
-// downloadPercent is the progress of the oldest running download.
-func (m *Model) downloadPercent() int32 {
+// downloadPrefixes start the messages that the download line may replace.
+var downloadPrefixes = []string{"Downloading", "Pausing", "Already downloading", "Download paused", "Saved"}
+
+// downloadStatus is the left side of the status bar while downloads run or wait
+// paused: the title, and the percent with a bar as the suffix. It does not
+// replace another message, or the undo hint.
+func (m *Model) downloadStatus(status string) (text, suffix string, ok bool) {
+	if len(m.downloading) == 0 {
+		if len(m.unfinished) == 0 || status != "" {
+			return "", "", false
+		}
+
+		noun := "downloads"
+		if len(m.unfinished) == 1 {
+			noun = "download"
+		}
+
+		return fmt.Sprintf("Paused %d %s%s[D] to resume", len(m.unfinished), noun, noteMark), "", true
+	}
+
+	if status != "" && (strings.Contains(status, undoNote) || !hasAnyPrefix(status, downloadPrefixes)) {
+		return "", "", false
+	}
+
+	title, percent := "", int32(0)
 	for _, e := range m.unfinished {
-		if p, ok := m.dlProgress[e.ID]; ok {
-			return max(p.Load(), 0)
+		if p, running := m.dlProgress[e.ID]; running {
+			title, percent = e.Title, max(p.Load(), 0)
+			break
 		}
 	}
 
-	return 0
+	text = "Downloading"
+	if m.dlTotal > 1 {
+		text += fmt.Sprintf(" %d of %d", min(m.dlDone+1, m.dlTotal), m.dlTotal)
+	}
+
+	return text + noteMark + clean(title), fmt.Sprintf("  %d%%  ", percent) + progressBar(float64(percent)/100, 8), true
+}
+
+func hasAnyPrefix(s string, prefixes []string) bool {
+	return slices.ContainsFunc(prefixes, func(p string) bool { return strings.HasPrefix(s, p) })
 }

@@ -3116,3 +3116,39 @@ func TestDownloadsPanelShowsStateAndClearsPaused(t *testing.T) {
 		t.Fatal("Esc should close the panel")
 	}
 }
+
+func TestStatusBarShowsTheDownloadOnTheLeft(t *testing.T) {
+	m := New("test")
+	m.width, m.height = 100, 30
+	m.unfinished = []download.Entry{{ID: "aaaaaa", Title: "My video"}, {ID: "bbbbbb", Title: "Next"}}
+	progress := new(atomic.Int32)
+	progress.Store(42)
+	m.downloading = map[string]string{"aaaaaa": "My video", "bbbbbb": "Next"}
+	m.dlProgress["aaaaaa"] = progress
+	m.dlTotal = 2
+
+	m.status = "Downloading 2 videos"
+	out := m.renderFooter()
+	for _, want := range []string{"Downloading 1 of 2", "My video", "42%", "━"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("footer is missing %q: %q", want, out)
+		}
+	}
+
+	// Another message, or the undo hint, is not hidden.
+	m.status = "Quality 720p"
+	if out := m.renderFooter(); !strings.Contains(out, "Quality 720p") || strings.Contains(out, "42%") {
+		t.Errorf("a message must stay: %q", out)
+	}
+	m.status = "Downloading 2 videos" + undoNote
+	m.undo = &undoAction{until: time.Now().Add(time.Minute)}
+	if out := m.renderFooter(); !strings.Contains(out, "u to undo") {
+		t.Errorf("the undo hint must stay: %q", out)
+	}
+
+	// Paused: nothing runs, the entries wait.
+	m.downloading, m.dlProgress, m.status = map[string]string{}, map[string]*atomic.Int32{}, ""
+	if out := m.renderFooter(); !strings.Contains(out, "Paused 2 downloads") || !strings.Contains(out, "[D] to resume") {
+		t.Errorf("paused line missing: %q", out)
+	}
+}

@@ -1,12 +1,24 @@
 package tui
 
 import (
+	"context"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/geovannewashington/ytwatch/internal/media"
 )
+
+func TestTheDownloadCountIgnoresPausedOnes(t *testing.T) {
+	m := New("test")
+	m.dlTotal = 3
+	m.downloading = map[string]string{"a": "A", "b": "B", "c": "C"}
+	m.Update(downloadDoneMsg{id: "a", path: "/a"})
+	m.Update(downloadDoneMsg{id: "b", err: context.Canceled}) // paused by u
+	if m.dlDone != 1 || m.dlTotal != 2 {
+		t.Fatalf("done = %d of %d, want 1 of 2", m.dlDone, m.dlTotal)
+	}
+}
 
 func TestEscInTheFormatMenuUndoesTheAudioToggle(t *testing.T) {
 	m := New("test")

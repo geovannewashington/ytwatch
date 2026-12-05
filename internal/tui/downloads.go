@@ -172,7 +172,7 @@ func (m *Model) renderDownloads() string {
 		state := helpStyle.Render("⏸ paused  ")
 		if progress, running := m.dlProgress[e.ID]; running {
 			if p := progress.Load(); p >= 0 {
-				state = searchStyle.Render("▶ ") + progressBar(float64(p)/100, 8) + fmt.Sprintf(" %3d%%", p)
+				state = progressBar(float64(p)/100, 8) + fmt.Sprintf(" %3d%%", p)
 			} else {
 				state = helpStyle.Render("… waiting ")
 			}
