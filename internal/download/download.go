@@ -2,14 +2,20 @@
 package download
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync/atomic"
+	"syscall"
+	"time"
 
 	"github.com/geovannewashington/ytwatch/internal/config"
 	"github.com/geovannewashington/ytwatch/internal/media"
@@ -23,6 +29,9 @@ const fileTemplate = "%(title).150B [%(id)s].%(ext)s"
 
 // audioFormat prefers m4a, which most players handle, and needs no ffmpeg.
 const audioFormat = "bestaudio[format_note*=original][ext=m4a]/bestaudio[format_note*=original]/bestaudio[ext=m4a]/bestaudio"
+
+// progressPrefix marks the progress lines that yt-dlp prints on stdout.
+const progressPrefix = "ytwatch-progress "
 
 // ExpandDir turns a leading ~ into the home directory.
 func ExpandDir(dir string) (string, error) {
@@ -44,6 +53,8 @@ func buildArgs(url, dir string, cfg config.Config, opts Options, screenHeight in
 		"--no-playlist", "--no-warnings", "--quiet",
 		// --print makes yt-dlp skip the download unless told otherwise.
 		"--no-simulate", "--print", "after_move:filepath",
+		"--progress", "--newline", "--color", "never",
+		"--progress-template", "download:" + progressPrefix + "%(progress._percent_str)s",
 		"-P", dir, "-o", fileTemplate,
 	}
 
@@ -76,6 +87,9 @@ type Options struct {
 	AudioOnly bool
 	// Quality is a level of package quality; empty or "best" has no limit.
 	Quality string
+	// Progress, when set, receives the percent (0-100) of the file that yt-dlp
+	// is downloading. A video and its audio are two files, so it can go back.
+	Progress *atomic.Int32
 }
 
 // Run downloads v and returns the path of the saved file. It blocks until
@@ -104,10 +118,25 @@ func Run(ctx context.Context, v media.Video, cfg config.Config, opts Options) (s
 	}
 
 	cmd := exec.CommandContext(ctx, "yt-dlp", buildArgs(url, dir, cfg, opts, screen.Cached())...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	// SIGINT lets yt-dlp save its state and keep the partial file, so the
+	// download can be resumed. It is killed if it does not stop in time.
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGINT) }
+	cmd.WaitDelay = 5 * time.Second
 
-	if err := cmd.Run(); err != nil {
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return "", err
+	}
+
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+
+	path := readOutput(out, opts.Progress)
+
+	if err := cmd.Wait(); err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
@@ -115,7 +144,30 @@ func Run(ctx context.Context, v media.Video, cfg config.Config, opts Options) (s
 		return "", errors.New(failureReason(stderr.String(), err))
 	}
 
-	return lastLine(stdout.String()), nil
+	return path, nil
+}
+
+// readOutput reads yt-dlp's stdout until it ends. It reports the progress
+// lines and returns the last other line, the path of the saved file.
+func readOutput(r io.Reader, progress *atomic.Int32) string {
+	var path string
+	scanner := bufio.NewScanner(r)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		rest, ok := strings.CutPrefix(line, progressPrefix)
+		if !ok {
+			if line != "" {
+				path = line
+			}
+			continue
+		}
+
+		if percent, err := strconv.ParseFloat(strings.TrimSuffix(strings.TrimSpace(rest), "%"), 64); err == nil && progress != nil {
+			progress.Store(int32(min(max(percent, 0), 100)))
+		}
+	}
+
+	return path
 }
 
 // failureReason picks the last "ERROR:" line of yt-dlp's output.
@@ -134,9 +186,4 @@ func failureReason(stderr string, err error) string {
 	}
 
 	return err.Error()
-}
-
-func lastLine(s string) string {
-	lines := strings.Split(strings.TrimSpace(s), "\n")
-	return strings.TrimSpace(lines[len(lines)-1])
 }

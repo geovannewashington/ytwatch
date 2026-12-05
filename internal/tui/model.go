@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -295,8 +296,18 @@ type Model struct {
 
 	cfg config.Config
 
-	playing      map[string]string
-	downloading  map[string]string
+	playing     map[string]string
+	downloading map[string]string
+	// dlProgress is the percent of the file each download is saving.
+	dlProgress map[string]*atomic.Int32
+	// unfinished are the downloads in the queue file: running, paused, or
+	// left by an earlier run. queuePath is empty when there is no file.
+	unfinished []download.Entry
+	queuePath  string
+	// dlCtx covers every running download, so D can pause them all.
+	dlCtx        context.Context
+	dlStop       context.CancelFunc
+	dlWG         sync.WaitGroup
 	audioOnly    bool
 	chatOpened   map[string]bool
 	spinnerFrame int
@@ -328,6 +339,7 @@ func New(initialQuery string) *Model {
 		thumbAttempts:  make(map[string]int),
 		playing:        make(map[string]string),
 		downloading:    make(map[string]string),
+		dlProgress:     make(map[string]*atomic.Int32),
 		chatOpened:     make(map[string]bool),
 		sockets:        make(map[string]string),
 		chats:          make(map[string]*chat.Session),
@@ -360,6 +372,11 @@ func (m *Model) SetConfig(cfg config.Config) {
 	m.overlay.Configure(m.output.Ueberzug)
 	m.native = nativeThumb{}
 
+	if m.queuePath == "" {
+		m.queuePath = download.QueuePath()
+		m.unfinished = download.LoadQueue(m.queuePath)
+	}
+
 	m.history = nil
 	if cfg.History.Enabled {
 		maxAge := time.Duration(cfg.History.MaxAgeDays) * 24 * time.Hour
@@ -382,6 +399,9 @@ func (m *Model) SetKitty(k *preview.Kitty, detected bool) {
 
 func (m *Model) Init() tea.Cmd {
 	var cmds []tea.Cmd
+	if n := len(m.unfinished); n > 0 {
+		m.status = fmt.Sprintf("%d unfinished downloads%sD to resume", n, noteMark)
+	}
 	if m.launchHistory {
 		if cmd := m.openHistory(); cmd != nil {
 			m.searchMode = false // the list is there to move in, not the search line
@@ -397,6 +417,8 @@ func (m *Model) Init() tea.Cmd {
 
 func (m *Model) Close() {
 	m.cancel()
+	// Let yt-dlp stop on its own, so it keeps the partial files.
+	m.dlWG.Wait()
 
 	if m.searchCancel != nil {
 		m.searchCancel()
@@ -1271,16 +1293,19 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case downloadDoneMsg:
 		delete(m.downloading, msg.id)
+		delete(m.dlProgress, msg.id)
 		switch {
 		case errors.Is(msg.err, context.Canceled):
-			// Either ytwatch is quitting or u cancelled the download. yt-dlp
-			// resumes a partial file next time.
+			// Paused: the entry stays in the queue, and yt-dlp resumes the
+			// partial file when D starts it again.
 			if m.ctx.Err() == nil {
-				m.status = "Download canceled"
+				m.status = "Download paused" + noteMark + "D to resume"
 			}
 		case msg.err != nil:
+			m.forget(msg.id)
 			m.status = "Download failed" + noteMark + clean(msg.err.Error())
 		default:
+			m.forget(msg.id)
 			m.status = "Saved" + noteMark + msg.path
 		}
 		return m, nil
@@ -2058,6 +2083,9 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 
 	case "d":
 		return m.downloadSelected()
+
+	case "D", "shift+d":
+		return m.toggleDownloads()
 
 	case "u":
 		if !m.tryUndo() {
@@ -3044,26 +3072,54 @@ func (m *Model) downloadSelected() tea.Cmd {
 	return cmd
 }
 
+// downloadJob is one video to download and the choices for it.
+type downloadJob struct {
+	video media.Video
+	opts  download.Options
+}
+
 // startDownloads downloads videos one after the other, so a long selection
 // does not open many connections at once.
 func (m *Model) startDownloads(videos []media.Video) tea.Cmd {
+	jobs := make([]downloadJob, len(videos))
+	for i, v := range videos {
+		jobs[i] = downloadJob{v, download.Options{AudioOnly: m.audioOnly, Quality: m.quality}}
+	}
+
+	return m.runDownloads(jobs)
+}
+
+// runDownloads queues jobs in the queue file and runs them one after the other.
+func (m *Model) runDownloads(jobs []downloadJob) tea.Cmd {
 	var cmds []tea.Cmd
 	var last media.Video
 
+	if m.dlCtx == nil {
+		m.dlCtx, m.dlStop = context.WithCancel(m.ctx)
+	}
 	// One context for the batch, so u cancels all of it.
-	ctx, stop := context.WithCancel(m.ctx)
+	ctx, stop := context.WithCancel(m.dlCtx)
 	cfg := m.cfg
-	opts := download.Options{AudioOnly: m.audioOnly, Quality: m.quality}
 
-	for _, v := range videos {
+	for _, job := range jobs {
+		v, opts := job.video, job.opts
 		if _, exists := m.downloading[v.ID]; exists {
 			m.status = "Already downloading" + noteMark + displayTitle(v)
 			continue
 		}
 
+		progress := new(atomic.Int32)
+		opts.Progress = progress
 		m.downloading[v.ID] = v.Title
+		m.dlProgress[v.ID] = progress
+		m.remember(download.Entry{
+			ID: v.ID, Title: v.Title, URL: v.CanonicalURL(),
+			AudioOnly: opts.AudioOnly, Quality: opts.Quality,
+		})
 		last = v
+		m.dlWG.Add(1)
 		cmds = append(cmds, func() tea.Msg {
+			defer m.dlWG.Done()
 			path, err := download.Run(ctx, v, cfg, opts)
 			return downloadDoneMsg{id: v.ID, title: v.Title, path: path, err: err}
 		})
@@ -3083,6 +3139,45 @@ func (m *Model) startDownloads(videos []media.Video) tea.Cmd {
 	m.status += undoNote
 
 	return tea.Batch(tea.Sequence(cmds...), undoExpiry())
+}
+
+// toggleDownloads pauses the running downloads, or resumes the unfinished ones.
+func (m *Model) toggleDownloads() tea.Cmd {
+	if len(m.downloading) > 0 {
+		m.dlStop()
+		m.dlCtx = nil
+		m.status = "Pausing downloads"
+
+		return nil
+	}
+
+	var jobs []downloadJob
+	for _, e := range m.unfinished {
+		jobs = append(jobs, downloadJob{
+			media.Video{ID: e.ID, Title: e.Title, WebpageURL: e.URL},
+			download.Options{AudioOnly: e.AudioOnly, Quality: e.Quality},
+		})
+	}
+
+	if cmd := m.runDownloads(jobs); cmd != nil {
+		return cmd
+	}
+
+	m.status = "No unfinished downloads"
+
+	return nil
+}
+
+// remember adds e to the queue file. A failed write only costs the resume.
+func (m *Model) remember(e download.Entry) {
+	m.unfinished = append(slices.DeleteFunc(m.unfinished, func(o download.Entry) bool { return o.ID == e.ID }), e)
+	_ = download.Enqueue(m.queuePath, e)
+}
+
+// forget removes the video from the queue file.
+func (m *Model) forget(id string) {
+	m.unfinished = slices.DeleteFunc(m.unfinished, func(o download.Entry) bool { return o.ID == id })
+	_ = download.Dequeue(m.queuePath, id)
 }
 
 func waitForPlayer(
@@ -3824,7 +3919,11 @@ func (m *Model) renderFooter() string {
 	}
 
 	if len(m.downloading) > 0 {
-		tags = append(tags, fmt.Sprintf("⬇ %d", len(m.downloading)))
+		tags = append(tags, fmt.Sprintf("⬇ %d %d%%", len(m.downloading), m.downloadPercent()))
+	}
+
+	if paused := len(m.unfinished) - len(m.downloading); paused > 0 {
+		tags = append(tags, fmt.Sprintf("⏸ %d", paused))
 	}
 
 	tags = append(tags, fmt.Sprintf("%d/%d", min(m.selected+1, len(m.items)), len(m.items)))
@@ -3998,7 +4097,7 @@ func (m *Model) renderHelp() string {
 		{"/  i  r", "Filter results (Esc clears) / edit search / repeat it"},
 		{"f", "Filters: type, duration, upload date, license"},
 		{"V  Space", "Select a range / mark one · Enter plays, d downloads"},
-		{"d  a  Q", "Download / audio only / quality"},
+		{"d  D  a  Q", "Download / pause or resume all / audio only / quality"},
 		{"u", "Undo a play or download (10 s) · Esc, Ctrl+C too"},
 		{"o  y  C", "Open / copy a link (3o: link 3) · read comments"},
 		{"t", "Next color theme"},
@@ -4357,4 +4456,15 @@ func renderStatus(status string, style lipgloss.Style, width int) string {
 	}
 
 	return out + strings.Repeat(" ", max(0, width-used))
+}
+
+// downloadPercent is the progress of the oldest running download.
+func (m *Model) downloadPercent() int32 {
+	for _, e := range m.unfinished {
+		if p, ok := m.dlProgress[e.ID]; ok {
+			return p.Load()
+		}
+	}
+
+	return 0
 }

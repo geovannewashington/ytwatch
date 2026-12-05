@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/geovannewashington/ytwatch/internal/config"
@@ -105,9 +106,18 @@ func TestFailureReason(t *testing.T) {
 	}
 }
 
-func TestLastLine(t *testing.T) {
-	if got := lastLine("a\n/home/me/v.mp4\n"); got != "/home/me/v.mp4" {
-		t.Fatalf("got %q", got)
+func TestReadOutputReportsProgressAndReturnsThePath(t *testing.T) {
+	var progress atomic.Int32
+	out := "ytwatch-progress   4.2%\nytwatch-progress  42.9%\nytwatch-progress bogus\n/home/me/v.mp4\n"
+	if got := readOutput(strings.NewReader(out), &progress); got != "/home/me/v.mp4" {
+		t.Fatalf("path = %q", got)
+	}
+	if progress.Load() != 42 {
+		t.Fatalf("progress = %d", progress.Load())
+	}
+	// A nil counter must be fine.
+	if got := readOutput(strings.NewReader("ytwatch-progress 1%\n/a.mp4"), nil); got != "/a.mp4" {
+		t.Fatalf("path = %q", got)
 	}
 }
 

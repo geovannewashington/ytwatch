@@ -22,6 +22,7 @@ import (
 	"github.com/muesli/termenv"
 
 	"github.com/geovannewashington/ytwatch/internal/config"
+	"github.com/geovannewashington/ytwatch/internal/download"
 	"github.com/geovannewashington/ytwatch/internal/history"
 	"github.com/geovannewashington/ytwatch/internal/media"
 	"github.com/geovannewashington/ytwatch/internal/player"
@@ -2965,5 +2966,51 @@ func TestHashtagsAreColouredInADescription(t *testing.T) {
 		if got := highlightHashtags(line); got != want {
 			t.Errorf("highlightHashtags(%q) = %q, want %q", line, got, want)
 		}
+	}
+}
+
+func TestDownloadsPauseAndResume(t *testing.T) {
+	m := New("test")
+	m.queuePath = filepath.Join(t.TempDir(), "downloads")
+	m.items = []media.Video{{ID: "video0001", Title: "VOD"}}
+
+	if cmd := m.handleKey(runeKey('D')); cmd != nil || !strings.Contains(m.status, "No unfinished") {
+		t.Fatalf("nothing to resume: %q", m.status)
+	}
+
+	m.handleKey(runeKey('d'))
+	if got := download.LoadQueue(m.queuePath); len(got) != 1 || got[0].ID != "video0001" {
+		t.Fatalf("a started download must be in the queue file: %+v", got)
+	}
+
+	// D pauses: the context stops yt-dlp and the entry stays.
+	ctx := m.dlCtx
+	m.handleKey(runeKey('D'))
+	if ctx.Err() == nil {
+		t.Fatal("D should stop the running downloads")
+	}
+	m.Update(downloadDoneMsg{id: "video0001", err: context.Canceled})
+	if len(m.downloading) != 0 || len(download.LoadQueue(m.queuePath)) != 1 {
+		t.Fatal("a paused download must stay in the queue file")
+	}
+
+	// D resumes it, and a finished download leaves the queue.
+	if cmd := m.handleKey(runeKey('D')); cmd == nil || len(m.downloading) != 1 || m.dlCtx.Err() != nil {
+		t.Fatal("D should resume the unfinished download")
+	}
+	m.Update(downloadDoneMsg{id: "video0001", path: "/x.mp4"})
+	if len(download.LoadQueue(m.queuePath)) != 0 || len(m.unfinished) != 0 {
+		t.Fatal("a saved download must leave the queue file")
+	}
+}
+
+func TestFailedDownloadLeavesTheQueue(t *testing.T) {
+	m := New("test")
+	m.queuePath = filepath.Join(t.TempDir(), "downloads")
+	m.items = []media.Video{{ID: "video0001", Title: "VOD"}}
+	m.handleKey(runeKey('d'))
+	m.Update(downloadDoneMsg{id: "video0001", err: errors.New("Video unavailable")})
+	if len(download.LoadQueue(m.queuePath)) != 0 {
+		t.Fatal("a failed download must not be retried forever")
 	}
 }
