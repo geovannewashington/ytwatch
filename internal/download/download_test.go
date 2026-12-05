@@ -48,6 +48,35 @@ func TestBuildArgsQualityLimitsTheHeight(t *testing.T) {
 	}
 }
 
+func TestBuildArgsFormats(t *testing.T) {
+	cfg := config.Default()
+	args := buildArgs("u", "/tmp/d", cfg, Options{}, 0)
+	i := slices.Index(args, "--merge-output-format")
+	if i < 0 || args[i+1] != "mp4" || !slices.Contains(args, "-S") {
+		t.Fatalf("default video should be mp4 with H.264 preferred: %v", args)
+	}
+
+	cfg.Download.VideoFormat = "mkv"
+	args = buildArgs("u", "/tmp/d", cfg, Options{}, 0)
+	if i := slices.Index(args, "--merge-output-format"); i < 0 || args[i+1] != "mkv" || slices.Contains(args, "-S") {
+		t.Fatalf("mkv should only set the container: %v", args)
+	}
+
+	args = buildArgs("u", "/tmp/d", config.Default(), Options{AudioOnly: true}, 0)
+	if slices.Contains(args, "-x") {
+		t.Fatalf("m4a should not be converted: %v", args)
+	}
+
+	cfg.Download.AudioFormat = "mp3"
+	args = buildArgs("u", "/tmp/d", cfg, Options{AudioOnly: true}, 0)
+	if i := slices.Index(args, "--audio-format"); i < 0 || args[i+1] != "mp3" || !slices.Contains(args, "-x") {
+		t.Fatalf("mp3 should be converted: %v", args)
+	}
+	if slices.Contains(args, "--merge-output-format") {
+		t.Fatalf("audio has nothing to merge: %v", args)
+	}
+}
+
 func TestExpandDir(t *testing.T) {
 	home, err := os.UserHomeDir()
 	if err != nil {

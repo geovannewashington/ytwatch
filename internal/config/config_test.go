@@ -76,6 +76,23 @@ args = ["--embed-metadata"]
 	}
 }
 
+func TestParseDownloadFormats(t *testing.T) {
+	cfg, err := Parse("[download]\nvideo_format = \"MKV\"\naudio_format = \"mp3\"\n")
+	if err != nil || cfg.Download.VideoFormat != "mkv" || cfg.Download.AudioFormat != "mp3" {
+		t.Fatalf("got %+v, %v", cfg.Download, err)
+	}
+	def, _ := Parse("")
+	if def.Download.VideoFormat != "mp4" || def.Download.AudioFormat != "m4a" {
+		t.Fatalf("unexpected defaults: %+v", def.Download)
+	}
+	// A value like an option must never reach yt-dlp.
+	for _, bad := range []string{"video_format = \"avi\"", "video_format = \"--exec\"", "audio_format = \"\""} {
+		if _, err := Parse("[download]\n" + bad + "\n"); err == nil {
+			t.Errorf("%s should be rejected", bad)
+		}
+	}
+}
+
 func TestParseTheme(t *testing.T) {
 	cfg, err := Parse(`
 [theme]
@@ -288,6 +305,7 @@ func TestReadmeConfigParsesAndMatchesTheDefaults(t *testing.T) {
 	}
 	want := Default()
 	if cfg.General != want.General || cfg.Chat != want.Chat || cfg.Download.Dir != want.Download.Dir ||
+		cfg.Download.VideoFormat != want.Download.VideoFormat || cfg.Download.AudioFormat != want.Download.AudioFormat ||
 		cfg.History != want.History || cfg.Cache != want.Cache || cfg.UI != want.UI {
 		t.Errorf("the documented config differs from the defaults:\n got %+v\nwant %+v", cfg, want)
 	}

@@ -49,8 +49,17 @@ func buildArgs(url, dir string, cfg config.Config, opts Options, screenHeight in
 
 	if opts.AudioOnly {
 		args = append(args, "-f", audioFormat)
+		if cfg.Download.AudioFormat != "m4a" {
+			args = append(args, "-x", "--audio-format", cfg.Download.AudioFormat)
+		}
 	} else {
-		args = append(args, "-f", quality.Format(opts.Quality, screenHeight))
+		args = append(args, "-f", quality.Format(opts.Quality, screenHeight),
+			"--merge-output-format", cfg.Download.VideoFormat)
+		if cfg.Download.VideoFormat == "mp4" {
+			// Keep the best height, then prefer H.264 and AAC: YouTube's
+			// default pick (AV1 or VP9) does not play everywhere.
+			args = append(args, "-S", "res,vcodec:h264,acodec:aac")
+		}
 	}
 
 	if cfg.MPV.CookiesFromBrowser != "" {

@@ -150,9 +150,21 @@ type General struct {
 	Quality string
 }
 
+// Formats yt-dlp can save. They are checked against these lists so a config
+// value can never be read by yt-dlp as an option.
+var (
+	VideoFormats = []string{"mp4", "mkv", "webm"}
+	AudioFormats = []string{"m4a", "mp3", "opus", "flac", "wav"}
+)
+
 type Download struct {
 	// Dir is where downloads are saved. A leading ~ is the home directory.
 	Dir string
+	// VideoFormat is the video file type: mp4 (the default), mkv or webm.
+	VideoFormat string
+	// AudioFormat is the audio file type: m4a (the default), mp3, opus, flac
+	// or wav. Anything but m4a is converted, which needs ffmpeg.
+	AudioFormat string
 	// Args are extra command-line arguments passed to yt-dlp. They come last,
 	// so they can override the defaults, for example ["-f", "bv*[height<=720]+ba"].
 	Args []string
@@ -233,7 +245,7 @@ func Default() Config {
 		General:  General{Quality: quality.Best},
 		MPV:      MPV{UI: "ytwatch", Prefetch: true},
 		Chat:     Chat{Enabled: true},
-		Download: Download{Dir: "~/Downloads/ytwatch"},
+		Download: Download{Dir: "~/Downloads/ytwatch", VideoFormat: "mp4", AudioFormat: "m4a"},
 		History:  History{Enabled: true, MaxAgeDays: 30, MaxEntries: 100, Resume: true},
 		Preview:  Preview{HideOnBlur: true},
 		Cache:    Cache{MaxAgeDays: 7, MaxSizeMB: 100},
@@ -369,6 +381,10 @@ func (c *Config) set(section, key, raw string) error {
 
 	case "download.dir":
 		c.Download.Dir, err = parseString(raw)
+	case "download.video_format":
+		c.Download.VideoFormat, err = parseFormat(raw, VideoFormats)
+	case "download.audio_format":
+		c.Download.AudioFormat, err = parseFormat(raw, AudioFormats)
 	case "download.args":
 		c.Download.Args, err = parseStringArray(raw)
 
@@ -646,4 +662,18 @@ func parseBoundedInt(raw string, max int) (int, error) {
 		return 0, fmt.Errorf("%q is not a whole number from 1 to %d", raw, max)
 	}
 	return n, nil
+}
+
+// parseFormat reads a string and checks that it is one of the allowed formats.
+func parseFormat(raw string, allowed []string) (string, error) {
+	value, err := parseString(raw)
+	if err != nil {
+		return "", err
+	}
+	value = strings.ToLower(strings.TrimSpace(value))
+	if !slices.Contains(allowed, value) {
+		return "", fmt.Errorf("invalid format %q (%s)", value, strings.Join(allowed, ", "))
+	}
+
+	return value, nil
 }
