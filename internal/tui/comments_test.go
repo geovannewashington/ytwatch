@@ -421,3 +421,51 @@ func TestTheDayAndLicenseOfAPlayedVideoAreKept(t *testing.T) {
 		t.Errorf("a result without details must not erase them: %+v", got)
 	}
 }
+
+func TestALongCommentIsReadByScrollingInsideIt(t *testing.T) {
+	m := New("test")
+	m.width, m.height = 140, 20
+	m.items = []media.Video{{ID: "video0001", Title: "Result One"}}
+	m.handleKey(runeKey('C'))
+	var long []string
+	for i := 1; i <= 60; i++ {
+		long = append(long, fmt.Sprintf("line-%02d", i))
+	}
+	m.applyComments(commentsMsg{id: "video0001", wanted: youtube.CommentPage, items: []youtube.Comment{
+		{ID: "c1", Author: "@fan", Text: strings.Join(long, "\n"), Parent: "root"},
+		{ID: "c2", Author: "@maker", Text: "Next comment", Parent: "root"},
+	}})
+
+	out := m.View()
+	if !strings.Contains(out, "line-01") || strings.Contains(out, "line-60") || !strings.Contains(out, "[j] reads on") {
+		t.Fatalf("the start shows, the end does not yet:\n%s", out)
+	}
+
+	for i := 0; i < 80 && m.comments.cursor.thread == 0; i++ {
+		m.commentsKey(runeKey('j'))
+		if m.comments.cursor.thread == 0 {
+			m.View()
+		}
+	}
+	// j must reach the last line before it moves to the next comment.
+	m.comments.cursor = commentRow{0, -1}
+	m.comments.skip, m.comments.skipFor = 0, commentRow{0, -1}
+	for strings.Contains(m.View(), "[j] reads on") {
+		m.commentsKey(runeKey('j'))
+		if m.comments.cursor.thread != 0 {
+			t.Fatal("j left the comment before its end was shown")
+		}
+	}
+	if out := m.View(); !strings.Contains(out, "line-60") {
+		t.Fatalf("the end of the comment is never shown:\n%s", out)
+	}
+
+	m.commentsKey(runeKey('j')) // now the next comment
+	if m.comments.cursor.thread != 1 {
+		t.Fatal("j should move on after the end")
+	}
+	m.commentsKey(runeKey('k')) // and back to the long one from its start
+	if m.comments.cursor.thread != 0 || !strings.Contains(m.View(), "line-01") {
+		t.Fatal("k should go back to the previous comment")
+	}
+}

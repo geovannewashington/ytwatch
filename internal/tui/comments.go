@@ -43,6 +43,14 @@ type commentsView struct {
 	unfolded map[string]bool // threads whose replies are shown, by comment ID
 	cursor   commentRow
 	top      commentRow // the first comment on screen
+
+	// A comment taller than the pane is read by scrolling inside it: skip is
+	// how many of its lines are above the pane, and skipFor is its row.
+	skip    int
+	skipFor commentRow
+	// width and room are the size of the last draw, which scrolling needs.
+	width, room int
+	more        bool // the comment under the cursor goes on below the pane
 }
 
 // commentsMsg is the answer of a read of top comments.
@@ -241,6 +249,10 @@ func (m *Model) handleCommentsKey(msg tea.KeyMsg) tea.Cmd {
 	at := max(indexOf(rows, c.cursor), 0)
 	page := max(1, m.commentsRows()/2)
 
+	if c.skipFor != c.cursor {
+		c.skip = 0 // another comment was reached: it is read from its start
+	}
+
 	move := func(to int) {
 		if len(rows) > 0 {
 			c.cursor = rows[min(max(to, 0), len(rows)-1)]
@@ -289,9 +301,13 @@ func (m *Model) handleCommentsKey(msg tea.KeyMsg) tea.Cmd {
 
 	switch key {
 	case "j", "down", "ctrl+n":
-		move(at + 1)
+		if !c.scrollWithin(1) {
+			move(at + 1)
+		}
 	case "k", "up", "ctrl+p":
-		move(at - 1)
+		if !c.scrollWithin(-1) {
+			move(at - 1)
+		}
 	case "ctrl+d", "pgdown":
 		move(at + page)
 	case "ctrl+u", "pgup":
@@ -351,6 +367,34 @@ func (m *Model) foldThread() {
 
 	delete(c.unfolded, c.threads[c.cursor.thread].ID)
 	c.cursor.reply = -1
+}
+
+// scrollWithin scrolls the comment under the cursor by delta lines when it is
+// taller than the pane and has more to show that way. It reports whether it
+// did, and if not, the key moves to the next or previous comment.
+func (c *commentsView) scrollWithin(delta int) bool {
+	if len(c.threads) == 0 || c.room <= 0 {
+		return false
+	}
+
+	height := len(c.commentBlock(c.cursor, c.width))
+	next := c.offset() + delta
+	if next < 0 || next > max(0, height-c.room) {
+		return false
+	}
+
+	c.skip, c.skipFor = next, c.cursor
+
+	return true
+}
+
+// offset is how far the comment under the cursor is scrolled.
+func (c *commentsView) offset() int {
+	if c.skipFor != c.cursor {
+		return 0
+	}
+
+	return c.skip
 }
 
 // commentsRows is how many rows of text the comments pane has.
@@ -468,6 +512,9 @@ func (m *Model) renderComments(width, height int) string {
 			c.cursor = rows[0]
 		}
 		lines = append(lines, c.visibleLines(rows, width, room)...)
+		if c.more { // known only after the draw
+			lines[1] = metaStyle.Render(truncate(strings.Join(append(info, "[j] reads on"), " · "), width))
+		}
 	}
 
 	if len(lines) > height-1 {
@@ -509,9 +556,21 @@ func (c *commentsView) visibleLines(rows []commentRow, width, room int) []string
 		top++
 	}
 	c.top = rows[top]
+	c.width, c.room = width, room
+
+	// Only a comment taller than the pane is scrolled, and it is alone then.
+	skip := 0
+	if len(block(cursor)) > room {
+		skip = min(c.offset(), len(block(cursor))-room)
+	}
+	c.more = len(block(cursor))-skip > room
 
 	var lines []string
 	for i := top; i < len(rows) && len(lines) < room; i++ {
+		if i == cursor {
+			lines = append(lines, block(i)[skip:]...)
+			continue
+		}
 		lines = append(lines, block(i)...)
 	}
 
