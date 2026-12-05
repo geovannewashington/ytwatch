@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/geovannewashington/ytwatch/internal/media"
 	"github.com/geovannewashington/ytwatch/internal/youtube"
@@ -597,6 +598,12 @@ func (m *Model) renderComments(width, height int) string {
 		if c.more { // known only after the draw
 			lines[1] = metaStyle.Render(truncate(strings.Join(append(info, "[j] reads on"), " · "), width))
 		}
+	}
+
+	// A line wider than the pane would wrap, and the extra rows push the top of
+	// the screen out of the terminal.
+	for i, line := range lines {
+		lines[i] = ansi.Truncate(line, width, "~")
 	}
 
 	if len(lines) > height-1 {

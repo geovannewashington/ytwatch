@@ -525,3 +525,21 @@ func TestEscWhileTypingTheFindClearsIt(t *testing.T) {
 		t.Fatal("Esc should clear the find and stay in the comments")
 	}
 }
+
+func TestLongCommentLinesDoNotMakeTheScreenTallerThanTheTerminal(t *testing.T) {
+	for _, share := range []int{config.MinResultsWidth, 53, config.MaxResultsWidth} {
+		m := commentsModel(t)
+		m.width, m.height = 120, 30
+		m.leftShare = share
+		m.comments.threads[0].Author = "@a_rather_long_channel_name"
+		m.comments.threads[0].replies = []youtube.Comment{{
+			ID: "r", Author: "@another_long_name_here", Text: "x", When: "3 days ago", Likes: 12, Verified: true, Parent: "c1",
+		}}
+		m.comments.unfolded["c1"] = true
+
+		// A line that wraps adds rows, and the top of the screen scrolls away.
+		if lines := len(strings.Split(m.View(), "\n")); lines != m.height {
+			t.Errorf("share %d: the screen has %d lines, the terminal %d", share, lines, m.height)
+		}
+	}
+}
