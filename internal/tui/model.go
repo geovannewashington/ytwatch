@@ -217,6 +217,8 @@ type Model struct {
 	showFormats   bool
 	showDownloads bool
 	formatDraft   int
+	menuAudio     bool          // audio-only when the format menu opened, for Esc
+	formatSet     map[bool]bool // by audio-only: the user chose a format
 	pendingVideos []media.Video
 	videoFormat   string
 	audioFormat   string
@@ -347,6 +349,7 @@ func New(initialQuery string) *Model {
 		playing:        make(map[string]string),
 		downloading:    make(map[string]string),
 		dlProgress:     make(map[string]*atomic.Int32),
+		formatSet:      make(map[bool]bool),
 		chatOpened:     make(map[string]bool),
 		sockets:        make(map[string]string),
 		chats:          make(map[string]*chat.Session),
@@ -1310,7 +1313,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.status = "Download paused" + noteMark + "D to resume"
 			}
 		case msg.err != nil:
-			m.forget(msg.id)
+			// It stays in the queue: the files are kept, and p tries again.
 			m.status = "Download failed" + noteMark + clean(msg.err.Error())
 		default:
 			m.forget(msg.id)
@@ -3073,26 +3076,22 @@ func (m *Model) downloadSelected() tea.Cmd {
 			return nil
 		}
 
-		m.openFormatMenu([]media.Video{v})
-
-		return nil
+		return m.downloadOrAsk([]media.Video{v})
 	}
 
 	videos, skip := m.selectedVideos(true)
 	m.endVisual()
 
+	cmd := m.downloadOrAsk(videos)
 	if len(videos) == 0 {
 		m.status = "Nothing to download"
-	} else {
-		m.openFormatMenu(videos)
-		m.status = ""
 	}
 
 	if text := skip.text(); text != "" {
 		m.status += noteMark + text
 	}
 
-	return nil
+	return cmd
 }
 
 // downloadJob is one video to download and the choices for it.
@@ -4126,7 +4125,7 @@ func (m *Model) renderHelp() string {
 		{"/  i  r", "Filter results (Esc clears) / edit search / repeat it"},
 		{"f", "Filters: type, duration, upload date, license"},
 		{"V  Space", "Select a range / mark one · Enter plays, d downloads"},
-		{"d  D  a  Q", "Download / downloads panel / audio / quality"},
+		{"d  D  a  Q", "Download / downloads list / audio only / quality"},
 		{"u", "Undo a play or download (10 s) · Esc, Ctrl+C too"},
 		{"o  y  C", "Open / copy a link (3o: link 3) · read comments"},
 		{"t", "Next color theme"},
@@ -4150,7 +4149,7 @@ func (m *Model) renderHelp() string {
 		}
 
 		for i, row := range rows {
-			b.WriteString("  " + searchStyle.Render(padToWidth(row[0], 10)) + helpStyle.Render(row[1]))
+			b.WriteString("  " + searchStyle.Render(padToWidth(row[0], 12)) + helpStyle.Render(row[1]))
 			if i < len(rows)-1 {
 				b.WriteString("\n")
 			}

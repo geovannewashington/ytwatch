@@ -3009,14 +3009,14 @@ func TestDownloadsPauseAndResume(t *testing.T) {
 	}
 }
 
-func TestFailedDownloadLeavesTheQueue(t *testing.T) {
+func TestFailedDownloadStaysInTheQueueToTryAgain(t *testing.T) {
 	m := New("test")
 	m.queuePath = filepath.Join(t.TempDir(), "downloads")
 	m.items = []media.Video{{ID: "video0001", Title: "VOD"}}
 	startDownload(m)
 	m.Update(downloadDoneMsg{id: "video0001", err: errors.New("Video unavailable")})
-	if len(download.LoadQueue(m.queuePath)) != 0 {
-		t.Fatal("a failed download must not be retried forever")
+	if len(download.LoadQueue(m.queuePath)) != 1 || !strings.Contains(m.status, "Download failed") {
+		t.Fatal("a failed download keeps its files, so it stays to be retried or cleared")
 	}
 }
 
@@ -3035,7 +3035,7 @@ func TestFormatMenuPicksTheFormatAndRemembersIt(t *testing.T) {
 
 	m.handleKey(runeKey('d'))
 	out := m.View()
-	for _, want := range []string{"DOWNLOAD VIDEO AS", "mp4", "mkv", "webm", "Esc cancel"} {
+	for _, want := range []string{"DOWNLOAD VIDEO AS", "mp4", "mkv", "webm", "[Esc] cancel", "[a] toggles video or audio"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("menu is missing %q", want)
 		}
@@ -3046,22 +3046,47 @@ func TestFormatMenuPicksTheFormatAndRemembersIt(t *testing.T) {
 		t.Fatalf("the chosen format must reach the queue: %+v", got)
 	}
 
-	// The menu opens on the last choice, and Esc starts nothing.
+	// The menu is asked once: the next d downloads with mkv.
 	m.Update(downloadDoneMsg{id: "video0001", path: "/x"})
-	m.handleKey(runeKey('d'))
-	if m.formats()[m.formatDraft] != "mkv" {
-		t.Fatalf("menu should open on mkv, got %q", m.formats()[m.formatDraft])
+	if cmd := m.handleKey(runeKey('d')); cmd == nil || m.showFormats {
+		t.Fatal("the menu should not open again")
+	}
+	m.Update(downloadDoneMsg{id: "video0001", path: "/x"})
+
+	// [f] in the downloads panel opens it again, on the last choice, and Esc
+	// starts nothing.
+	m.handleKey(runeKey('D'))
+	m.handleDownloadsKey(runeKey('f'))
+	if !m.showFormats || m.showDownloads || m.formats()[m.formatDraft] != "mkv" {
+		t.Fatal("[f] should reopen the menu on mkv")
 	}
 	m.handleFormatKey(tea.KeyMsg{Type: tea.KeyEsc})
 	if m.showFormats || len(m.downloading) != 0 {
 		t.Fatal("Esc should close the menu without a download")
 	}
 
-	// Audio mode offers the audio formats.
+	// Audio has its own first time, and the menu can switch to it.
 	m.handleKey(runeKey('a'))
 	m.handleKey(runeKey('d'))
 	if !strings.Contains(m.View(), "DOWNLOAD AUDIO AS") || !strings.Contains(m.View(), "mp3") {
 		t.Fatal("audio mode should offer audio formats")
+	}
+	m.handleFormatKey(runeKey('a'))
+	if m.audioOnly || !strings.Contains(m.View(), "DOWNLOAD VIDEO AS") {
+		t.Fatal("[a] in the menu should switch back to video")
+	}
+}
+
+func TestFormatMenuTitleIsPlural(t *testing.T) {
+	m := New("test")
+	m.width, m.height = 100, 30
+	m.openFormatMenu([]media.Video{{ID: "a"}, {ID: "b"}})
+	if out := m.View(); !strings.Contains(out, "DOWNLOAD VIDEOS AS") || !strings.Contains(out, "2 selected") {
+		t.Fatalf("plural expected:\n%s", out)
+	}
+	m.audioOnly = true
+	if !strings.Contains(m.View(), "DOWNLOAD AUDIO FILES AS") {
+		t.Fatal("plural audio expected")
 	}
 }
 

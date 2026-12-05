@@ -39,9 +39,26 @@ func (m *Model) format() string {
 	return m.videoFormat
 }
 
-// openFormatMenu asks for the file type before videos are downloaded.
+// downloadOrAsk downloads videos. The format menu only opens the first time
+// for video and for audio; [f] in the downloads panel opens it again.
+func (m *Model) downloadOrAsk(videos []media.Video) tea.Cmd {
+	if len(videos) == 0 {
+		return nil
+	}
+
+	if m.formatSet[m.audioOnly] {
+		return m.startDownloads(videos)
+	}
+
+	m.openFormatMenu(videos)
+
+	return nil
+}
+
+// openFormatMenu opens the format menu. Enter downloads videos, if any.
 func (m *Model) openFormatMenu(videos []media.Video) {
 	m.pendingVideos = videos
+	m.menuAudio = m.audioOnly
 	m.showFormats = true
 	m.formatDraft = max(slices.Index(m.formats(), m.format()), 0)
 	m.overlay.Remove()
@@ -57,19 +74,27 @@ func (m *Model) handleFormatKey(msg tea.KeyMsg) tea.Cmd {
 	case "k", "up", "shift+tab", "ctrl+p":
 		m.formatDraft = (m.formatDraft + n - 1) % n
 
+	case "a":
+		m.audioOnly = !m.audioOnly
+		m.formatDraft = max(slices.Index(m.formats(), m.format()), 0)
+
 	case "enter":
 		m.showFormats = false
 		m.showSelectedThumbnail()
+		chosen := m.formats()[m.formatDraft]
 		if m.audioOnly {
-			m.audioFormat = m.formats()[m.formatDraft]
+			m.audioFormat = chosen
 		} else {
-			m.videoFormat = m.formats()[m.formatDraft]
+			m.videoFormat = chosen
 		}
+		m.formatSet[m.audioOnly] = true
+		m.status = "Download format " + chosen
 
-		return m.startDownloads(m.pendingVideos)
+		return tea.Batch(m.startDownloads(m.pendingVideos), m.prefetchStreams())
 
 	case "esc", "q", "d":
 		m.showFormats = false
+		m.audioOnly = m.menuAudio // [a] in the menu does not stay after Esc
 		m.showSelectedThumbnail()
 	}
 
@@ -78,9 +103,14 @@ func (m *Model) handleFormatKey(msg tea.KeyMsg) tea.Cmd {
 
 // renderFormats draws the format menu.
 func (m *Model) renderFormats() string {
-	kind := "VIDEO"
-	if m.audioOnly {
+	kind, many := "VIDEO", len(m.pendingVideos) > 1
+	switch {
+	case m.audioOnly && many:
+		kind = "AUDIO FILES"
+	case m.audioOnly:
 		kind = "AUDIO"
+	case many:
+		kind = "VIDEOS"
 	}
 
 	var b strings.Builder
@@ -95,8 +125,12 @@ func (m *Model) renderFormats() string {
 		}
 	}
 
-	b.WriteString("\n" + metaStyle.Render(fmt.Sprintf("%d to download · a switches video and audio", len(m.pendingVideos))) + "\n\n")
-	b.WriteString(helpStyle.Render("j/k option · Enter download · Esc cancel"))
+	note := "[a] toggles video or audio"
+	if many {
+		note = fmt.Sprintf("%d selected · ", len(m.pendingVideos)) + note
+	}
+	b.WriteString("\n" + metaStyle.Render(note) + "\n\n")
+	b.WriteString(helpStyle.Render("[j] [k] option · [Enter] choose · [Esc] cancel"))
 
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, helpBoxStyle.Render(b.String()))
 }
@@ -109,9 +143,13 @@ func (m *Model) handleDownloadsKey(msg tea.KeyMsg) tea.Cmd {
 	case "x":
 		for _, e := range slices.Clone(m.unfinished) {
 			if _, running := m.downloading[e.ID]; !running {
+				_ = download.Discard(m.cfg, e.URL) // its partial files too
 				m.forget(e.ID)
 			}
 		}
+	case "f":
+		m.showDownloads = false
+		m.openFormatMenu(nil)
 	case "esc", "q", "D", "shift+d":
 		m.showDownloads = false
 		m.showSelectedThumbnail()
@@ -127,7 +165,7 @@ func (m *Model) renderDownloads() string {
 
 	width := max(20, min(60, m.width-24))
 	if len(m.unfinished) == 0 {
-		b.WriteString(metaStyle.Render("Nothing is downloading. d starts a download.") + "\n")
+		b.WriteString(metaStyle.Render("Nothing is downloading. Press [d] on a result.") + "\n")
 	}
 
 	for _, e := range m.unfinished {
@@ -143,7 +181,7 @@ func (m *Model) renderDownloads() string {
 		b.WriteString(state + "  " + truncate(clean(e.Title), width) + "\n")
 	}
 
-	b.WriteString("\n" + helpStyle.Render("p pause/resume all · x clear paused · Esc close"))
+	b.WriteString("\n" + helpStyle.Render("[p] pause or resume · [x] clear paused · [f] format · [Esc] close"))
 
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, helpBoxStyle.Render(b.String()))
 }

@@ -3,6 +3,7 @@ package download
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -96,6 +97,87 @@ func TestBuildArgsChosenFormatWinsButIsChecked(t *testing.T) {
 	args = buildArgs("u", "/tmp/d", cfg, Options{AudioOnly: true, Format: "mp4"}, 0)
 	if slices.Contains(args, "--audio-format") {
 		t.Fatalf("a video format is not an audio format: %v", args)
+	}
+}
+
+func TestFilesHaveNoVideoIDAndPartialsAreSeparate(t *testing.T) {
+	if strings.Contains(fileTemplate, "id") {
+		t.Fatalf("file names should not hold the id: %q", fileTemplate)
+	}
+	a, b := partialDir("/d", "https://youtu.be/aaaaaaaaaaa"), partialDir("/d", "https://youtu.be/bbbbbbbbbbb")
+	if a == b || filepath.Dir(a) != "/d/.partial" {
+		t.Fatalf("each video needs its own partial folder: %q %q", a, b)
+	}
+	args := buildArgs("https://youtu.be/aaaaaaaaaaa", "/d", config.Default(), Options{}, 0)
+	if i := slices.Index(args, "temp:"+a); i < 0 || args[i-1] != "-P" {
+		t.Fatalf("partial folder not passed to yt-dlp: %v", args)
+	}
+	// The finished file is made apart, so it cannot meet another video's file.
+	if i := slices.Index(args, filepath.Join(a, "out")); i < 0 || args[i-1] != "-P" {
+		t.Fatalf("the output folder is not the private one: %v", args)
+	}
+}
+
+func TestDiscardRemovesThePartialFilesOfOneVideo(t *testing.T) {
+	cfg := config.Default()
+	cfg.Download.Dir = t.TempDir()
+	a, b := "https://youtu.be/aaaaaaaaaaa", "https://youtu.be/bbbbbbbbbbb"
+	for _, u := range []string{a, b} {
+		if err := os.MkdirAll(partialDir(cfg.Download.Dir, u), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(partialDir(cfg.Download.Dir, u), "v.part"), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := Discard(cfg, a); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(partialDir(cfg.Download.Dir, a)); !os.IsNotExist(err) {
+		t.Errorf("the files of the first video should be gone: %v", err)
+	}
+	if _, err := os.Stat(partialDir(cfg.Download.Dir, b)); err != nil {
+		t.Errorf("the other video must keep its files: %v", err)
+	}
+	if err := Discard(cfg, b); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.Download.Dir, ".partial")); !os.IsNotExist(err) {
+		t.Errorf("the empty .partial folder should go too: %v", err)
+	}
+}
+
+func TestMoveIntoNeverReplacesAFile(t *testing.T) {
+	dir := t.TempDir()
+	write := func(path, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var got []string
+	for i, text := range []string{"first", "second", "third"} {
+		src := filepath.Join(dir, ".partial", fmt.Sprint("h", i), "out", "Intro.mp4")
+		write(src, text)
+		path, err := moveInto(src, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(src); !os.IsNotExist(err) {
+			t.Errorf("the source should be gone: %v", err)
+		}
+		got = append(got, filepath.Base(path))
+	}
+	if want := []string{"Intro.mp4", "Intro (2).mp4", "Intro (3).mp4"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("names = %q, want %q", got, want)
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "Intro.mp4")); string(data) != "first" {
+		t.Fatalf("the first file was replaced: %q", data)
 	}
 }
 

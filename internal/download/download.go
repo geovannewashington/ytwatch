@@ -5,9 +5,12 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,9 +27,72 @@ import (
 	"github.com/geovannewashington/ytwatch/internal/screen"
 )
 
-// fileTemplate keeps names short and unique: the title is cut to 150 bytes and
-// the video id avoids clashes between videos with the same title.
-const fileTemplate = "%(title).150B [%(id)s].%(ext)s"
+// fileTemplate keeps names short: the title is cut to 150 bytes.
+const fileTemplate = "%(title).150B.%(ext)s"
+
+// partialDir holds the unfinished files, in one folder for each video. Final
+// names have no video id, so videos with the same title would otherwise share
+// a partial file, and one could resume the other's. The finished file is made
+// in its "out" folder first, and moved to the download folder by moveInto.
+func partialDir(dir, url string) string {
+	sum := sha256.Sum256([]byte(url))
+
+	return filepath.Join(dir, ".partial", hex.EncodeToString(sum[:6]))
+}
+
+// Discard deletes what a download of url left in the download folder: the
+// partial files of a download that was stopped or that failed.
+func Discard(cfg config.Config, url string) error {
+	dir, err := ExpandDir(cfg.Download.Dir)
+	if err != nil {
+		return err
+	}
+
+	err = os.RemoveAll(partialDir(dir, url))
+	_ = os.Remove(filepath.Join(dir, ".partial")) // only when it is empty
+
+	return err
+}
+
+// moveInto moves the finished file src into dir and returns its new path. It
+// never replaces a file: a video with the same title gets " (2)", " (3)" and
+// so on, so it is not lost.
+func moveInto(src, dir string) (string, error) {
+	base := filepath.Base(src)
+	ext := filepath.Ext(base)
+	stem := strings.TrimSuffix(base, ext)
+
+	for i := 1; i < 1000; i++ {
+		name := base
+		if i > 1 {
+			name = fmt.Sprintf("%s (%d)%s", stem, i, ext)
+		}
+		dst := filepath.Join(dir, name)
+
+		// A hard link fails when dst exists, which makes this safe against a
+		// file that appears at the same time.
+		err := os.Link(src, dst)
+		switch {
+		case err == nil:
+			_ = os.Remove(src)
+			return dst, nil
+		case errors.Is(err, fs.ErrExist):
+			continue
+		}
+
+		// Some file systems have no hard links.
+		if _, statErr := os.Lstat(dst); statErr == nil {
+			continue
+		}
+		if renameErr := os.Rename(src, dst); renameErr != nil {
+			return "", renameErr
+		}
+
+		return dst, nil
+	}
+
+	return "", errors.New("too many files with the same name")
+}
 
 // audioFormat prefers m4a, which most players handle, and needs no ffmpeg.
 const audioFormat = "bestaudio[format_note*=original][ext=m4a]/bestaudio[format_note*=original]/bestaudio[ext=m4a]/bestaudio"
@@ -56,7 +122,8 @@ func buildArgs(url, dir string, cfg config.Config, opts Options, screenHeight in
 		"--no-simulate", "--print", "after_move:filepath",
 		"--progress", "--newline", "--color", "never",
 		"--progress-template", "download:" + progressPrefix + "%(progress._percent_str)s",
-		"-P", dir, "-o", fileTemplate,
+		"-P", filepath.Join(partialDir(dir, url), "out"), "-P", "temp:" + partialDir(dir, url),
+		"-o", fileTemplate,
 	}
 
 	if opts.AudioOnly {
@@ -151,6 +218,12 @@ func Run(ctx context.Context, v media.Video, cfg config.Config, opts Options) (s
 	}
 
 	path := readOutput(out, opts.Progress)
+	defer func() {
+		// Empty once the video is saved; a paused one keeps its files.
+		_ = os.Remove(filepath.Join(partialDir(dir, url), "out"))
+		_ = os.Remove(partialDir(dir, url))
+		_ = os.Remove(filepath.Join(dir, ".partial"))
+	}()
 
 	if err := cmd.Wait(); err != nil {
 		if ctx.Err() != nil {
@@ -160,7 +233,11 @@ func Run(ctx context.Context, v media.Video, cfg config.Config, opts Options) (s
 		return "", errors.New(failureReason(stderr.String(), err))
 	}
 
-	return path, nil
+	if path == "" {
+		return "", nil
+	}
+
+	return moveInto(path, dir)
 }
 
 // readOutput reads yt-dlp's stdout until it ends. It reports the progress
