@@ -995,6 +995,7 @@ func waitSearchEvent(generation int, events <-chan youtube.Event) tea.Cmd {
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	m.fxWake(msg)
 	model, cmd := m.update(msg)
 	m.syncMarquee()
 	m.fxObserve()

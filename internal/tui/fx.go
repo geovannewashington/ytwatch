@@ -31,6 +31,10 @@ const (
 	maxStaggerRows = 16
 	// splitDuration is how long the preview pane takes to open.
 	splitDuration = 240 * time.Millisecond
+	// pulseFor is how long the LIVE badge pulses after the last thing the user
+	// did or the results changed. A pulse that went on for ever would redraw the
+	// screen twice a second for as long as ytwatch is open.
+	pulseFor = 10 * time.Second
 )
 
 type fxMsg struct{}
@@ -49,7 +53,21 @@ type fxState struct {
 	statusAt time.Time
 
 	splitAt time.Time // when the preview pane started to open
+
+	pulseUntil time.Time // the LIVE badge pulses until then
 }
+
+// fxWake lets the LIVE badge pulse for pulseFor more. Update calls it for what
+// the user does and for new results.
+func (m *Model) fxWake(msg tea.Msg) {
+	switch msg.(type) {
+	case tea.KeyMsg, tea.FocusMsg, tea.WindowSizeMsg, searchEventMsg:
+		m.fx.pulseUntil = m.now().Add(pulseFor)
+	}
+}
+
+// pulsing reports whether the LIVE badge is to pulse now.
+func (m *Model) pulsing() bool { return m.now().Before(m.fx.pulseUntil) }
 
 func (m *Model) now() time.Time {
 	if m.clock != nil {
@@ -133,7 +151,7 @@ func (m *Model) fxWant() (fast, slow bool) {
 		fast = true
 	}
 
-	return fast, !fast && m.liveVisible()
+	return fast, !fast && m.pulsing() && m.liveVisible()
 }
 
 // fxExpire forgets effects that are over. The clock message calls it.
@@ -250,7 +268,7 @@ func undoExpiry() tea.Cmd {
 
 // liveDim is true during the dim half of the LIVE badge pulse.
 func (m *Model) liveDim() bool {
-	return m.animations == animFull && (m.now().UnixMilli()/int64(fxSlow/time.Millisecond))%2 == 1
+	return m.animations == animFull && m.pulsing() && (m.now().UnixMilli()/int64(fxSlow/time.Millisecond))%2 == 1
 }
 
 // liveVisible reports whether a LIVE row is on screen, which needs the pulse.

@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	tea "github.com/charmbracelet/bubbletea"
+
 	"github.com/geovannewashington/ytwatch/internal/media"
 )
 
@@ -62,6 +64,7 @@ func TestTheClockRunsOnlyWhileAnEffectDoes(t *testing.T) {
 	delete(m.downloading, "video0001")
 
 	m.items = []media.Video{{ID: "live0000001", Title: "Live", IsLive: true}}
+	m.fxWake(tea.KeyMsg{})
 	if fast, slow := m.fxWant(); fast || !slow {
 		t.Fatalf("a visible LIVE row needs only the slow clock: fast=%v slow=%v", fast, slow)
 	}
@@ -133,5 +136,36 @@ func TestAnimationSettingIsParsed(t *testing.T) {
 		if got := animationLevel(setting); got != want {
 			t.Errorf("animationLevel(%q) = %d, want %d", setting, got, want)
 		}
+	}
+}
+
+func TestTheLiveBadgePulsesForAWhileAndThenRests(t *testing.T) {
+	m := New("test")
+	m.width, m.height = 120, 30
+	now := time.Now()
+	m.clock = fixedClock(now)
+	m.items = []media.Video{{ID: "live0000001", Title: "Live", IsLive: true}}
+
+	if _, slow := m.fxWant(); slow {
+		t.Fatal("nothing happened yet, so the badge is still")
+	}
+	m.fxWake(tea.KeyMsg{})
+	if _, slow := m.fxWant(); !slow {
+		t.Fatal("a key makes the badge pulse")
+	}
+
+	m.clock = fixedClock(now.Add(pulseFor + time.Millisecond))
+	if fast, slow := m.fxWant(); fast || slow {
+		t.Errorf("after %v the clock must stop: fast=%v slow=%v", pulseFor, fast, slow)
+	}
+	if m.liveDim() {
+		t.Error("a badge at rest is bright, not stuck in the dim half")
+	}
+
+	// Messages that are not the user's or new results do not wake it.
+	m.fxWake(fxMsg{})
+	m.fxWake(marqueeMsg{})
+	if m.pulsing() {
+		t.Error("the clock itself must not keep the pulse going")
 	}
 }
