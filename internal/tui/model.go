@@ -3947,7 +3947,7 @@ func (m *Model) renderFooter() string {
 	}
 
 	if len(m.downloading) > 0 {
-		tags = append(tags, fmt.Sprintf("⬇ %d %d%%", len(m.downloading), m.downloadPercent()))
+		tags = append(tags, fmt.Sprintf("▶ %d %d%%", len(m.downloading), m.downloadPercent()))
 	}
 
 	if paused := len(m.unfinished) - len(m.downloading); paused > 0 {
