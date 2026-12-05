@@ -17,6 +17,10 @@ const (
 	marqueePause = 7
 	// marqueeGap separates the end of a title from its start when it loops.
 	marqueeGap = "   "
+	// marqueeCycles is how many times a title scrolls around before it rests at
+	// its start until the selection changes. A title that scrolled for ever
+	// would redraw the screen five times a second for as long as ytwatch is open.
+	marqueeCycles = 2
 )
 
 type marqueeMsg struct{}
@@ -124,11 +128,11 @@ func (m *Model) needsTick() bool {
 	title := lipgloss.Width(displayTitle(v))
 	results, preview := m.paneWidths()
 	// A badge or the playlist mark takes some of the row, so allow for them.
-	if title > results-2-maxRowDecoration {
-		return true
-	}
+	overflows := title > results-2-maxRowDecoration || preview > 0 && title > preview
 
-	return preview > 0 && title > preview
+	// The scroll ends at the start of the title, where it rests (see
+	// marqueeOffset), after marqueeCycles rounds.
+	return overflows && m.marqueeStep < marqueeCycles*(marqueePause+title+lipgloss.Width(marqueeGap))
 }
 
 // maxRowDecoration is the most columns a badge and a playlist mark can take
