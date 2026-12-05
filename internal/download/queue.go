@@ -16,6 +16,7 @@ type Entry struct {
 	URL       string `json:"url"`
 	AudioOnly bool   `json:"audio_only,omitempty"`
 	Quality   string `json:"quality,omitempty"`
+	Format    string `json:"format,omitempty"`
 }
 
 // QueuePath returns $XDG_STATE_HOME/ytwatch/downloads, or

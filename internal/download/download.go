@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -59,14 +60,16 @@ func buildArgs(url, dir string, cfg config.Config, opts Options, screenHeight in
 	}
 
 	if opts.AudioOnly {
+		format := pick(opts.Format, cfg.Download.AudioFormat, config.AudioFormats)
 		args = append(args, "-f", audioFormat)
-		if cfg.Download.AudioFormat != "m4a" {
-			args = append(args, "-x", "--audio-format", cfg.Download.AudioFormat)
+		if format != "m4a" {
+			args = append(args, "-x", "--audio-format", format)
 		}
 	} else {
+		format := pick(opts.Format, cfg.Download.VideoFormat, config.VideoFormats)
 		args = append(args, "-f", quality.Format(opts.Quality, screenHeight),
-			"--merge-output-format", cfg.Download.VideoFormat)
-		if cfg.Download.VideoFormat == "mp4" {
+			"--merge-output-format", format)
+		if format == "mp4" {
 			// Keep the best height, then prefer H.264 and AAC: YouTube's
 			// default pick (AV1 or VP9) does not play everywhere.
 			args = append(args, "-S", "res,vcodec:h264,acodec:aac")
@@ -82,11 +85,24 @@ func buildArgs(url, dir string, cfg config.Config, opts Options, screenHeight in
 	return append(args, "--", url)
 }
 
+// pick returns chosen when it is one of allowed, else fallback. The queue file
+// can hold any text, and it must never reach yt-dlp as an option.
+func pick(chosen, fallback string, allowed []string) string {
+	if slices.Contains(allowed, chosen) {
+		return chosen
+	}
+
+	return fallback
+}
+
 // Options are the choices made in the interface for one download.
 type Options struct {
 	AudioOnly bool
 	// Quality is a level of package quality; empty or "best" has no limit.
 	Quality string
+	// Format is the file type chosen for this download. It is used only when
+	// the config lists it; empty is the config's video_format or audio_format.
+	Format string
 	// Progress, when set, receives the percent (0-100) of the file that yt-dlp
 	// is downloading. A video and its audio are two files, so it can go back.
 	Progress *atomic.Int32

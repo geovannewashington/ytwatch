@@ -29,7 +29,7 @@ browser = ""                  # empty: general.browser
 
 [download]
 dir = "~/Downloads/ytwatch"
-video_format = "mp4"          # mp4, mkv, webm
+video_format = "mp4"          # mp4, mkv, webm (first choice of the menu that d opens)
 audio_format = "m4a"          # m4a, mp3, opus, flac, wav (all but m4a need ffmpeg)
 args = []                     # extra yt-dlp arguments, for example ["--embed-metadata"]
 

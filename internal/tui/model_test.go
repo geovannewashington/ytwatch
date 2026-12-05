@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -169,10 +170,14 @@ func TestDownloadRefusesLiveAndDuplicates(t *testing.T) {
 		t.Fatal("live stream must not start a download")
 	}
 	m.selected = 1
-	if cmd := m.handleKey(runeKey('d')); cmd == nil || len(m.downloading) != 1 {
+	if m.handleKey(runeKey('d')); !m.showFormats {
+		t.Fatal("d should ask for the format first")
+	}
+	if cmd := m.handleFormatKey(tea.KeyMsg{Type: tea.KeyEnter}); cmd == nil || len(m.downloading) != 1 {
 		t.Fatal("regular video should start a download")
 	}
-	if cmd := m.handleKey(runeKey('d')); cmd != nil {
+	m.handleKey(runeKey('d'))
+	if cmd := m.handleFormatKey(tea.KeyMsg{Type: tea.KeyEnter}); cmd != nil {
 		t.Fatal("same video must not download twice at once")
 	}
 }
@@ -2974,18 +2979,18 @@ func TestDownloadsPauseAndResume(t *testing.T) {
 	m.queuePath = filepath.Join(t.TempDir(), "downloads")
 	m.items = []media.Video{{ID: "video0001", Title: "VOD"}}
 
-	if cmd := m.handleKey(runeKey('D')); cmd != nil || !strings.Contains(m.status, "No unfinished") {
+	if cmd := m.toggleDownloads(); cmd != nil || !strings.Contains(m.status, "No unfinished") {
 		t.Fatalf("nothing to resume: %q", m.status)
 	}
 
-	m.handleKey(runeKey('d'))
+	startDownload(m)
 	if got := download.LoadQueue(m.queuePath); len(got) != 1 || got[0].ID != "video0001" {
 		t.Fatalf("a started download must be in the queue file: %+v", got)
 	}
 
 	// D pauses: the context stops yt-dlp and the entry stays.
 	ctx := m.dlCtx
-	m.handleKey(runeKey('D'))
+	m.toggleDownloads()
 	if ctx.Err() == nil {
 		t.Fatal("D should stop the running downloads")
 	}
@@ -2995,7 +3000,7 @@ func TestDownloadsPauseAndResume(t *testing.T) {
 	}
 
 	// D resumes it, and a finished download leaves the queue.
-	if cmd := m.handleKey(runeKey('D')); cmd == nil || len(m.downloading) != 1 || m.dlCtx.Err() != nil {
+	if cmd := m.toggleDownloads(); cmd == nil || len(m.downloading) != 1 || m.dlCtx.Err() != nil {
 		t.Fatal("D should resume the unfinished download")
 	}
 	m.Update(downloadDoneMsg{id: "video0001", path: "/x.mp4"})
@@ -3008,9 +3013,81 @@ func TestFailedDownloadLeavesTheQueue(t *testing.T) {
 	m := New("test")
 	m.queuePath = filepath.Join(t.TempDir(), "downloads")
 	m.items = []media.Video{{ID: "video0001", Title: "VOD"}}
-	m.handleKey(runeKey('d'))
+	startDownload(m)
 	m.Update(downloadDoneMsg{id: "video0001", err: errors.New("Video unavailable")})
 	if len(download.LoadQueue(m.queuePath)) != 0 {
 		t.Fatal("a failed download must not be retried forever")
+	}
+}
+
+// startDownload presses d and Enter in the format menu.
+func startDownload(m *Model) {
+	m.handleKey(runeKey('d'))
+	m.handleFormatKey(tea.KeyMsg{Type: tea.KeyEnter})
+}
+
+func TestFormatMenuPicksTheFormatAndRemembersIt(t *testing.T) {
+	m := New("test")
+	m.width, m.height = 100, 30
+	m.SetConfig(config.Default())
+	m.queuePath = filepath.Join(t.TempDir(), "downloads")
+	m.items = []media.Video{{ID: "video0001", Title: "VOD"}}
+
+	m.handleKey(runeKey('d'))
+	out := m.View()
+	for _, want := range []string{"DOWNLOAD VIDEO AS", "mp4", "mkv", "webm", "Esc cancel"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("menu is missing %q", want)
+		}
+	}
+	m.handleFormatKey(runeKey('j')) // mkv
+	m.handleFormatKey(tea.KeyMsg{Type: tea.KeyEnter})
+	if got := download.LoadQueue(m.queuePath); len(got) != 1 || got[0].Format != "mkv" {
+		t.Fatalf("the chosen format must reach the queue: %+v", got)
+	}
+
+	// The menu opens on the last choice, and Esc starts nothing.
+	m.Update(downloadDoneMsg{id: "video0001", path: "/x"})
+	m.handleKey(runeKey('d'))
+	if m.formats()[m.formatDraft] != "mkv" {
+		t.Fatalf("menu should open on mkv, got %q", m.formats()[m.formatDraft])
+	}
+	m.handleFormatKey(tea.KeyMsg{Type: tea.KeyEsc})
+	if m.showFormats || len(m.downloading) != 0 {
+		t.Fatal("Esc should close the menu without a download")
+	}
+
+	// Audio mode offers the audio formats.
+	m.handleKey(runeKey('a'))
+	m.handleKey(runeKey('d'))
+	if !strings.Contains(m.View(), "DOWNLOAD AUDIO AS") || !strings.Contains(m.View(), "mp3") {
+		t.Fatal("audio mode should offer audio formats")
+	}
+}
+
+func TestDownloadsPanelShowsStateAndClearsPaused(t *testing.T) {
+	m := New("test")
+	m.width, m.height = 100, 30
+	m.queuePath = filepath.Join(t.TempDir(), "downloads")
+	m.unfinished = []download.Entry{{ID: "aaaaaa", Title: "Paused one"}, {ID: "bbbbbb", Title: "Running one"}}
+	running := new(atomic.Int32)
+	running.Store(42)
+	m.downloading["bbbbbb"], m.dlProgress["bbbbbb"] = "Running one", running
+
+	m.handleKey(runeKey('D'))
+	out := m.View()
+	for _, want := range []string{"DOWNLOADS", "paused", "Paused one", "42%", "Running one"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("panel is missing %q", want)
+		}
+	}
+
+	m.handleDownloadsKey(runeKey('x'))
+	if len(m.unfinished) != 1 || m.unfinished[0].ID != "bbbbbb" {
+		t.Fatalf("x should clear only paused downloads: %+v", m.unfinished)
+	}
+	m.handleDownloadsKey(tea.KeyMsg{Type: tea.KeyEsc})
+	if m.showDownloads {
+		t.Fatal("Esc should close the panel")
 	}
 }

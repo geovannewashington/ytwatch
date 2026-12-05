@@ -65,7 +65,7 @@ type repliesMsg struct {
 // the terminal and must not be shown then. The comments do not: they are in the
 // place of the results.
 func (m *Model) menuOpen() bool {
-	return m.showHelp || m.showFilters || m.showQuality
+	return m.showHelp || m.showFilters || m.showQuality || m.showFormats || m.showDownloads
 }
 
 // rows lists the comments that are on screen: every top comment, and the

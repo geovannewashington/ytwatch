@@ -78,6 +78,27 @@ func TestBuildArgsFormats(t *testing.T) {
 	}
 }
 
+func TestBuildArgsChosenFormatWinsButIsChecked(t *testing.T) {
+	cfg := config.Default()
+	args := buildArgs("u", "/tmp/d", cfg, Options{Format: "webm"}, 0)
+	if i := slices.Index(args, "--merge-output-format"); i < 0 || args[i+1] != "webm" {
+		t.Fatalf("chosen video format ignored: %v", args)
+	}
+	args = buildArgs("u", "/tmp/d", cfg, Options{AudioOnly: true, Format: "flac"}, 0)
+	if i := slices.Index(args, "--audio-format"); i < 0 || args[i+1] != "flac" {
+		t.Fatalf("chosen audio format ignored: %v", args)
+	}
+	// A bad value, such as one from an edited queue file, is not used.
+	args = buildArgs("u", "/tmp/d", cfg, Options{Format: "--exec"}, 0)
+	if slices.Contains(args, "--exec") {
+		t.Fatalf("unchecked format reached yt-dlp: %v", args)
+	}
+	args = buildArgs("u", "/tmp/d", cfg, Options{AudioOnly: true, Format: "mp4"}, 0)
+	if slices.Contains(args, "--audio-format") {
+		t.Fatalf("a video format is not an audio format: %v", args)
+	}
+}
+
 func TestExpandDir(t *testing.T) {
 	home, err := os.UserHomeDir()
 	if err != nil {

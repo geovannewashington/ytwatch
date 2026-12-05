@@ -209,35 +209,42 @@ type Model struct {
 	confirmQuit  bool             // waiting for y/n after q or Ctrl+C
 	undo         *undoAction
 
-	filters      youtube.Filters // applied to every search
-	showFilters  bool
-	quality      string // see package quality
-	showQuality  bool
-	showComments bool
-	comments     commentsView
-	visual       bool            // a line selection is active (V)
-	parents      []resultsState  // the results to go back to from an open playlist
-	listTitle    string          // title of the open playlist, empty for search results
-	listOwner    string          // @handle of its owner, when a pasted link opened it
-	listLink     bool            // a pasted link opened the playlist, so there is no search to show
-	hiddenVideos int             // unavailable videos the open playlist leaves out
-	channel      *channelView    // the open channel, nil outside a channel
-	pager        *pager          // the next page of an open playlist or channel tab
-	narrowBase   *narrowBase     // the whole list while the results are filtered with /
-	narrowText   string          // what the filter looks for
-	narrowTyping bool            // the line at the top edits the filter, not the search
-	resultCap    int             // how many results a paged search keeps, 0 for no limit
-	channelDescs map[string]int  // channel results: descAsked or descDone
-	descTick     string          // the channel whose description waits for the delay
-	visualAnchor int             // where the selection started
-	marked       map[string]bool // results marked with Space, by ID, apart from the range
-	qualityDraft int
-	filterDraft  youtube.Filters // edited in the menu, applied with Enter
-	filterCol    int
-	searching    bool
-	searchDone   bool
-	searchError  string
-	status       string
+	filters     youtube.Filters // applied to every search
+	showFilters bool
+	quality     string // see package quality
+	showQuality bool
+	// The format menu (before a download) and the downloads panel (D).
+	showFormats   bool
+	showDownloads bool
+	formatDraft   int
+	pendingVideos []media.Video
+	videoFormat   string
+	audioFormat   string
+	showComments  bool
+	comments      commentsView
+	visual        bool            // a line selection is active (V)
+	parents       []resultsState  // the results to go back to from an open playlist
+	listTitle     string          // title of the open playlist, empty for search results
+	listOwner     string          // @handle of its owner, when a pasted link opened it
+	listLink      bool            // a pasted link opened the playlist, so there is no search to show
+	hiddenVideos  int             // unavailable videos the open playlist leaves out
+	channel       *channelView    // the open channel, nil outside a channel
+	pager         *pager          // the next page of an open playlist or channel tab
+	narrowBase    *narrowBase     // the whole list while the results are filtered with /
+	narrowText    string          // what the filter looks for
+	narrowTyping  bool            // the line at the top edits the filter, not the search
+	resultCap     int             // how many results a paged search keeps, 0 for no limit
+	channelDescs  map[string]int  // channel results: descAsked or descDone
+	descTick      string          // the channel whose description waits for the delay
+	visualAnchor  int             // where the selection started
+	marked        map[string]bool // results marked with Space, by ID, apart from the range
+	qualityDraft  int
+	filterDraft   youtube.Filters // edited in the menu, applied with Enter
+	filterCol     int
+	searching     bool
+	searchDone    bool
+	searchError   string
+	status        string
 
 	generation    int
 	searchCancel  context.CancelFunc
@@ -372,6 +379,7 @@ func (m *Model) SetConfig(cfg config.Config) {
 	m.overlay.Configure(m.output.Ueberzug)
 	m.native = nativeThumb{}
 
+	m.videoFormat, m.audioFormat = cfg.Download.VideoFormat, cfg.Download.AudioFormat
 	if m.queuePath == "" {
 		m.queuePath = download.QueuePath()
 		m.unfinished = download.LoadQueue(m.queuePath)
@@ -1358,6 +1366,14 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.handleFilterKey(msg)
 		}
 
+		if m.showFormats {
+			return m, m.handleFormatKey(msg)
+		}
+
+		if m.showDownloads {
+			return m, m.handleDownloadsKey(msg)
+		}
+
 		if m.showQuality {
 			m.handleQualityKey(msg)
 			return m, m.prefetchStreams() // the lookup depends on the quality
@@ -2085,7 +2101,10 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 		return m.downloadSelected()
 
 	case "D", "shift+d":
-		return m.toggleDownloads()
+		m.showDownloads = true
+		m.overlay.Remove()
+
+		return nil
 
 	case "u":
 		if !m.tryUndo() {
@@ -3054,22 +3073,26 @@ func (m *Model) downloadSelected() tea.Cmd {
 			return nil
 		}
 
-		return m.startDownloads([]media.Video{v})
+		m.openFormatMenu([]media.Video{v})
+
+		return nil
 	}
 
 	videos, skip := m.selectedVideos(true)
 	m.endVisual()
 
-	cmd := m.startDownloads(videos)
-	if cmd == nil {
+	if len(videos) == 0 {
 		m.status = "Nothing to download"
+	} else {
+		m.openFormatMenu(videos)
+		m.status = ""
 	}
 
 	if text := skip.text(); text != "" {
 		m.status += noteMark + text
 	}
 
-	return cmd
+	return nil
 }
 
 // downloadJob is one video to download and the choices for it.
@@ -3083,7 +3106,7 @@ type downloadJob struct {
 func (m *Model) startDownloads(videos []media.Video) tea.Cmd {
 	jobs := make([]downloadJob, len(videos))
 	for i, v := range videos {
-		jobs[i] = downloadJob{v, download.Options{AudioOnly: m.audioOnly, Quality: m.quality}}
+		jobs[i] = downloadJob{v, download.Options{AudioOnly: m.audioOnly, Quality: m.quality, Format: m.format()}}
 	}
 
 	return m.runDownloads(jobs)
@@ -3109,13 +3132,11 @@ func (m *Model) runDownloads(jobs []downloadJob) tea.Cmd {
 		}
 
 		progress := new(atomic.Int32)
+		progress.Store(-1) // waiting for its turn
 		opts.Progress = progress
 		m.downloading[v.ID] = v.Title
 		m.dlProgress[v.ID] = progress
-		m.remember(download.Entry{
-			ID: v.ID, Title: v.Title, URL: v.CanonicalURL(),
-			AudioOnly: opts.AudioOnly, Quality: opts.Quality,
-		})
+		m.remember(unfinishedEntry(v, opts))
 		last = v
 		m.dlWG.Add(1)
 		cmds = append(cmds, func() tea.Msg {
@@ -3155,7 +3176,7 @@ func (m *Model) toggleDownloads() tea.Cmd {
 	for _, e := range m.unfinished {
 		jobs = append(jobs, downloadJob{
 			media.Video{ID: e.ID, Title: e.Title, WebpageURL: e.URL},
-			download.Options{AudioOnly: e.AudioOnly, Quality: e.Quality},
+			download.Options{AudioOnly: e.AudioOnly, Quality: e.Quality, Format: e.Format},
 		})
 	}
 
@@ -3228,6 +3249,14 @@ func (m *Model) layout() string {
 
 	if m.showQuality {
 		return m.renderQuality()
+	}
+
+	if m.showFormats {
+		return m.renderFormats()
+	}
+
+	if m.showDownloads {
+		return m.renderDownloads()
 	}
 
 	return lipgloss.JoinVertical(lipgloss.Left, m.renderHeader(), m.renderBody(), m.renderFooter())
@@ -4097,7 +4126,7 @@ func (m *Model) renderHelp() string {
 		{"/  i  r", "Filter results (Esc clears) / edit search / repeat it"},
 		{"f", "Filters: type, duration, upload date, license"},
 		{"V  Space", "Select a range / mark one · Enter plays, d downloads"},
-		{"d  D  a  Q", "Download / pause or resume all / audio only / quality"},
+		{"d  D  a  Q", "Download / downloads panel / audio / quality"},
 		{"u", "Undo a play or download (10 s) · Esc, Ctrl+C too"},
 		{"o  y  C", "Open / copy a link (3o: link 3) · read comments"},
 		{"t", "Next color theme"},
@@ -4462,7 +4491,7 @@ func renderStatus(status string, style lipgloss.Style, width int) string {
 func (m *Model) downloadPercent() int32 {
 	for _, e := range m.unfinished {
 		if p, ok := m.dlProgress[e.ID]; ok {
-			return p.Load()
+			return max(p.Load(), 0)
 		}
 	}
 

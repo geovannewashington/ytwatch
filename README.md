@@ -95,7 +95,7 @@ a search that starts with a hyphen.
 | `gh` | History: the videos you played, the last one first, with how far you got |
 | `c` `Tab` | Open the channel of the video / next channel tab (`Shift-Tab` previous, `3` `Tab` or `Alt-3` opens tab 3) |
 | `V` | Select several results, then `Enter` plays and `d` downloads them |
-| `d` `D` `a` `Q` | Download / pause or resume all downloads / audio only / quality |
+| `d` `D` `a` `Q` | Download (pick the format) / downloads panel: progress, pause, resume / audio only / quality |
 | `o` `y` | Open / copy the link (`3o`: description link 3) |
 | `?` `q` | Help with all keys / quit |
 
