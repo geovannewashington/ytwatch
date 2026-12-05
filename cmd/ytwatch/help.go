@@ -116,7 +116,7 @@ func usageText(version string, r *lipgloss.Renderer, t theme.Theme) string {
 
 	var b strings.Builder
 
-	b.WriteString(s.title.Render("ytwatch "+version) + s.text.Render(" - search YouTube from your terminal") + "\n")
+	b.WriteString(s.title.Render("ytwatch "+version) + s.text.Render(" 🌼 a calm way to find and watch YouTube from your terminal") + "\n")
 
 	for _, section := range sections {
 		b.WriteString("\n" + s.heading.Render(section.heading) + "\n")

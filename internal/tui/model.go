@@ -3382,9 +3382,9 @@ func (m *Model) keyHints() string {
 }
 
 func (m *Model) renderHeader() string {
-	brand := titleStyle.Render("YTWATCH") +
-		searchStyle.Render(" ✦ ") +
-		taglineStyle.Render("Search YouTube from your terminal")
+	brand := titleStyle.Render("ytwatch") +
+		searchStyle.Render(" 🌼 ") +
+		taglineStyle.Render("a calm way to find and watch YouTube from your terminal")
 	searchLine := searchStyle.Render("> ")
 	shownQuery := drawable(m.query) // whatever put it there, it is drawn safe
 	if m.narrowTyping {
