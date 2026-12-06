@@ -228,7 +228,7 @@ name = "catppuccin"   # or: terminal (default, follows pywal), everforest, gruvb
 # accent = "#a6e3a1"  # and your own colors: accent, secondary, live, short, vod, muted, subtle, border, error
 ```
 
-<img src="docs/assets/ytwatch-gruvbox.png" width="49%" alt="ytwatch with the gruvbox theme"> <img src="docs/assets/ytwatch-dracula.png" width="49%" alt="ytwatch with the dracula theme">
+<img src="docs/assets/ytwatch-gruvbox.png" width="900" alt="ytwatch with the gruvbox theme">
 
 Thumbnails work in any terminal: sharp in kitty and Ghostty, half-blocks everywhere else. And if you, like me,
 are not as cool and use a terminal emulator without an image protocol (*coughs in Alacritty*), you get real
