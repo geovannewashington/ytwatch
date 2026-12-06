@@ -444,3 +444,22 @@ func TestRenamedOptionsStillWorkUnderTheirOldName(t *testing.T) {
 		t.Error("a bad value under the old name is still an error")
 	}
 }
+
+func TestFPSHasADefaultAndLimits(t *testing.T) {
+	if got := Default().UI.FPS; got != 60 {
+		t.Errorf("default = %d", got)
+	}
+	cfg, err := Parse("[ui]\nfps = 144\n")
+	if err == nil {
+		t.Errorf("fps = 144 should be refused, got %d", cfg.UI.FPS)
+	}
+	cfg, err = Parse("[ui]\nfps = 90\n")
+	if err != nil || cfg.UI.FPS != 90 {
+		t.Fatalf("fps = %d, err = %v", cfg.UI.FPS, err)
+	}
+	for _, bad := range []string{"0", "-1", "121", "\"fast\"", "30.5"} {
+		if _, err := Parse("[ui]\nfps = " + bad + "\n"); err == nil {
+			t.Errorf("fps = %s should be refused", bad)
+		}
+	}
+}

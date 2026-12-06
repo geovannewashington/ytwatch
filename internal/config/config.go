@@ -114,12 +114,21 @@ const (
 	MaxResultsWidth = 75
 )
 
+// FPS is the most times a second the screen is drawn, from MinFPS to MaxFPS.
+// More is smoother but wakes the program more often.
+const (
+	MinFPS = 1
+	MaxFPS = 120
+)
+
 // UI configures how the interface moves. Animations is "full" (the default),
 // "minimal" (only the ones that show progress) or "off". ResultsWidth is the
-// percent of the width the results pane takes; the preview has the rest.
+// percent of the width the results pane takes; the preview has the rest. FPS
+// is the most times a second the screen is drawn.
 type UI struct {
 	Animations   string
 	ResultsWidth int
+	FPS          int
 }
 
 // Cache limits the thumbnail cache. Files older than MaxAgeDays are deleted
@@ -249,7 +258,7 @@ func Default() Config {
 		History:  History{Enabled: true, MaxAgeDays: 30, MaxEntries: 100, Resume: true},
 		Preview:  Preview{HideOnBlur: true},
 		Cache:    Cache{MaxAgeDays: 7, MaxSizeMB: 100},
-		UI:       UI{Animations: "full", ResultsWidth: 53},
+		UI:       UI{Animations: "full", ResultsWidth: 53, FPS: 60},
 	}
 }
 
@@ -455,6 +464,11 @@ func (c *Config) set(section, key, raw string) error {
 	case "ui.results_width":
 		if c.UI.ResultsWidth, err = parseBoundedInt(raw, MaxResultsWidth); err == nil && c.UI.ResultsWidth < MinResultsWidth {
 			err = fmt.Errorf("%d is below %d", c.UI.ResultsWidth, MinResultsWidth)
+		}
+
+	case "ui.fps":
+		if c.UI.FPS, err = parseBoundedInt(raw, MaxFPS); err == nil && c.UI.FPS < MinFPS {
+			err = fmt.Errorf("%d is below %d", c.UI.FPS, MinFPS)
 		}
 
 	case "preview.cache_max_age_days":

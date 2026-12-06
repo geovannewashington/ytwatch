@@ -433,6 +433,7 @@ resume = true                 # remember where you stopped in each video (needs 
 [ui]
 animations = "full"           # full, minimal (only progress) or off
 results_width = 53            # percent of the width of the results pane, 25 to 75 (← → resize it, = resets)
+fps = 60                      # most times a second the screen is drawn, 1 to 120 (--fps N for one run)
 
 # Open description links (3o) with a program. The command runs without a
 # shell and %l is the link. Links without a match open in the browser.
@@ -443,8 +444,8 @@ results_width = 53            # percent of the width of the results pane, 25 to 
 
 ## Lightweightness
 
-ytwatch uses about **37 MiB of RAM and 0.7% of one CPU core** on average, measured on an Intel Core i5-9400F with
-16 GB of RAM.
+ytwatch uses about **48 MiB of RAM and 0.9% of one CPU core** on average with a search open, at the default 60 fps,
+measured on an Intel Core i5-9400F with 16 GB of RAM.
 
 That is ytwatch alone. mpv is a separate program and uses its own memory while a video plays, and thumbnails cost one
 more process if you use `ueberzugpp`. A stronger CPU lowers the CPU percentage, the RAM stays about the same.

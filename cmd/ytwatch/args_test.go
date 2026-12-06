@@ -68,3 +68,18 @@ func TestParseArgsRefusesWhatItDoesNotKnow(t *testing.T) {
 		t.Errorf("-h should ask for the help page, err = %v", err)
 	}
 }
+
+func TestParseArgsReadsTheFrameRate(t *testing.T) {
+	got, err := parseArgs([]string{"--fps", "60", "go"})
+	if err != nil || got.launch.FPS != 60 || got.query != "go" {
+		t.Errorf("fps = %d, query = %q, err = %v", got.launch.FPS, got.query, err)
+	}
+	if got, err = parseArgs([]string{"go"}); err != nil || got.launch.FPS != 0 {
+		t.Errorf("without the option the config decides: fps = %d, err = %v", got.launch.FPS, err)
+	}
+	for _, bad := range []string{"0", "-5", "121", "abc"} {
+		if _, err := parseArgs([]string{"--fps", bad}); err == nil {
+			t.Errorf("--fps %s should be refused", bad)
+		}
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/geovannewashington/ytwatch/internal/config"
 	"github.com/geovannewashington/ytwatch/internal/quality"
 	"github.com/geovannewashington/ytwatch/internal/tui"
 	"github.com/geovannewashington/ytwatch/internal/youtube"
@@ -34,6 +35,8 @@ func parseArgs(args []string) (parsed, error) {
 		p                         parsed
 		kind, duration, date, qlt string
 		creative, audio, play, _s bool
+		fps                       int
+		fpsSet                    bool
 	)
 
 	fs := flag.NewFlagSet("ytwatch", flag.ContinueOnError)
@@ -56,6 +59,7 @@ func parseArgs(args []string) (parsed, error) {
 	for _, name := range []string{"p", "play"} {
 		fs.BoolVar(&play, name, false, "")
 	}
+	fs.IntVar(&fps, "fps", 0, "")
 	fs.BoolVar(&creative, "cc", false, "")
 	fs.BoolVar(&_s, "s", false, "") // an older way to say "search", still accepted
 
@@ -99,6 +103,17 @@ func parseArgs(args []string) (parsed, error) {
 			return p, fmt.Errorf("--quality: %q is not one of %s", qlt, strings.Join(quality.Levels, ", "))
 		}
 		p.launch.Quality = qlt
+	}
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "fps" {
+			fpsSet = true
+		}
+	})
+	if fpsSet {
+		if fps < config.MinFPS || fps > config.MaxFPS {
+			return p, fmt.Errorf("--fps: %d is not a whole number from %d to %d", fps, config.MinFPS, config.MaxFPS)
+		}
+		p.launch.FPS = fps
 	}
 	p.launch.Audio, p.launch.Play = audio, play
 

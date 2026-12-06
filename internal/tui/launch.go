@@ -13,6 +13,7 @@ type Launch struct {
 	Audio   bool   // audio only, on top of the config
 	History bool   // start in the list of what was played
 	Play    bool   // play the first result as soon as the list is complete
+	FPS     int    // frames a second; zero keeps the one of the config
 }
 
 // SetLaunch applies the command line. Call it after SetConfig, which sets the

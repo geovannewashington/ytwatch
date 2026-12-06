@@ -79,6 +79,7 @@ func usageText(version string, r *lipgloss.Renderer, t theme.Theme) string {
 			{"[--cc]", "only Creative Commons videos"},
 			{"[-q|--quality LEVEL]", "best, 2160p, 1440p, 1080p, 720p, 480p or 360p"},
 			{"[-a|--audio]", "audio only"},
+			{"[--fps N]", "draw the screen at most N times a second (1 to 120)"},
 			{"[-p|--play]", "play the first result when the search is done"},
 			{"[--]", "end the options, for a query that starts with -"},
 			{"[-h|--help]", "show this page"},
