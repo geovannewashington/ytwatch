@@ -287,16 +287,17 @@ func TestParseUIAnimations(t *testing.T) {
 	}
 }
 
-// The config block of docs/configuration.md is meant to be copied as it is, so it must
+// The config block of README.md is meant to be copied as it is, so it must
 // parse and must equal the defaults (except [search], which shows an example).
 func TestReadmeConfigParsesAndMatchesTheDefaults(t *testing.T) {
-	data, err := os.ReadFile("../../docs/configuration.md")
+	data, err := os.ReadFile("../../README.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, after, ok := strings.Cut(string(data), "```toml\n")
+	_, section, _ := strings.Cut(string(data), "\n## Configuration\n")
+	_, after, ok := strings.Cut(section, "```toml\n")
 	if !ok {
-		t.Fatal("no toml block in docs/configuration.md")
+		t.Fatal("no toml block in README.md")
 	}
 	block, _, _ := strings.Cut(after, "```")
 	cfg, err := Parse(block)

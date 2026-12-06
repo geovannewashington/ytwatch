@@ -2128,7 +2128,7 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 		next := theme.Next(m.themeName)
 		ApplyTheme(next)
 		m.themeName = next.Name
-		m.status = "Theme " + next.Name + noteMark + "not saved, see [theme] in docs/configuration.md"
+		m.status = "Theme " + next.Name + noteMark + "not saved, see [theme] in the README"
 
 		return nil
 
@@ -2686,7 +2686,7 @@ func (m *Model) resizePanes(step int) tea.Cmd {
 	}
 
 	m.leftShare = min(max(m.paneShare()+step, config.MinResultsWidth), config.MaxResultsWidth)
-	m.status = fmt.Sprintf("Results pane at %d%%", m.leftShare) + noteMark + "= resets" + noteMark + "not saved, see results_width in [ui] in docs/configuration.md"
+	m.status = fmt.Sprintf("Results pane at %d%%", m.leftShare) + noteMark + "= resets" + noteMark + "not saved, see results_width in [ui] in the README"
 
 	return m.redrawPanes()
 }
@@ -4094,7 +4094,7 @@ func (m *Model) handleQualityKey(msg tea.KeyMsg) {
 	case "enter":
 		m.showQuality = false
 		m.quality = quality.Levels[m.qualityDraft]
-		m.status = "Quality " + m.quality + noteMark + "not saved, see [general] in docs/configuration.md"
+		m.status = "Quality " + m.quality + noteMark + "not saved, see [general] in the README"
 		m.showSelectedThumbnail()
 
 	case "esc", "q", "Q":
