@@ -73,6 +73,8 @@ type channelDescMsg struct {
 	id     string
 	text   string
 	avatar string
+	handle string
+	subs   int64
 	err    error
 }
 
@@ -833,7 +835,7 @@ func (m *Model) fetchChannelDescription(id string) tea.Cmd {
 
 	return func() tea.Msg {
 		info, err := youtube.FetchChannelInfo(ctx, address, loc)
-		return channelDescMsg{id: id, text: info.Description, avatar: info.Avatar, err: err}
+		return channelDescMsg{id: id, text: info.Description, avatar: info.Avatar, handle: info.Handle, subs: info.Subscribers, err: err}
 	}
 }
 
@@ -854,6 +856,13 @@ func (m *Model) applyChannelDescription(msg channelDescMsg) tea.Cmd {
 		// The card of a channel opened with c has no logo until its page is read.
 		if v.Thumbnail == "" && len(v.Thumbnails) == 0 {
 			v.Thumbnail = msg.avatar
+		}
+		// The card has no handle or subscribers either: it is made from a video.
+		if v.UploaderID == "" && strings.HasPrefix(msg.handle, "@") {
+			v.UploaderID = msg.handle
+		}
+		if v.SubscriberCount <= 0 && msg.subs > 0 {
+			v.SubscriberCount = msg.subs
 		}
 	})
 

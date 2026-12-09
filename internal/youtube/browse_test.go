@@ -291,6 +291,35 @@ func TestParseChannelPageReadsTheTabsTheChannelHas(t *testing.T) {
 	}
 }
 
+func TestParseChannelPageReadsTheSubscribers(t *testing.T) {
+	page := func(content string, start int) []byte {
+		return []byte(`<script>var ytInitialData = {"metadata":{"channelMetadataRenderer":{"externalId":"UCthex"}},` +
+			`"header":{"pageHeaderRenderer":{"content":{"pageHeaderViewModel":{"metadata":{"contentMetadataViewModel":{"metadataRows":[` +
+			`{"metadataParts":[{"text":{"content":"@TheX"}},{"text":{"content":"` + content + `","attachmentRuns":[{"startIndex":` + strconv.Itoa(start) + `}]}}]}` +
+			`]}}}}}}};</script>`)
+	}
+	for _, tt := range []struct {
+		name, content string
+		start         int
+		want          int64
+	}{
+		{"millions", "46.8M1.7K", 5, 46_800_000},
+		{"thousands", "950K12", 4, 950_000},
+		{"small", "8712", 2, 87},
+		{"another language", "46,8 mi1,7 mil", 8, 0},
+		{"icon out of range", "46.8M", 99, 0},
+		{"no icon", "46.8M", 0, 0},
+	} {
+		info, err := parseChannelPage(page(tt.content, tt.start))
+		if err != nil {
+			t.Fatalf("%s: %v", tt.name, err)
+		}
+		if info.Subscribers != tt.want {
+			t.Errorf("%s: subscribers = %d, want %d", tt.name, info.Subscribers, tt.want)
+		}
+	}
+}
+
 func TestParseCoursesKeepsSafeCoursesInPageOrder(t *testing.T) {
 	courses := parseCourses([]byte(coursePage))
 	if len(courses) != 1 || courses[0].ID != "PLcourse0001" || courses[0].Title != "A course" ||

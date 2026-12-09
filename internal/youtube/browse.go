@@ -3,6 +3,7 @@ package youtube
 import (
 	"context"
 	"errors"
+	"math"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -134,12 +135,38 @@ type ChannelInfo struct {
 	Description string
 	// Avatar is the URL of the logo of the channel, "" when the page has none.
 	Avatar string
+	// Subscribers is the number of subscribers as the page shows it, so it is
+	// rounded ("46.8M"). It is 0 when the page does not say, or says it in a form
+	// that is not read.
+	Subscribers int64
 	// Tabs are the tabs the channel has, in the order of ChannelTabs.
 	Tabs []int
 }
 
 // channelData is the part of ytInitialData of a channel page that ytwatch uses.
 type channelData struct {
+	Header struct {
+		Page struct {
+			Content struct {
+				View struct {
+					Metadata struct {
+						Content struct {
+							Rows []struct {
+								Parts []struct {
+									Text struct {
+										Content string `json:"content"`
+										Runs    []struct {
+											Start int `json:"startIndex"`
+										} `json:"attachmentRuns"`
+									} `json:"text"`
+								} `json:"metadataParts"`
+							} `json:"metadataRows"`
+						} `json:"contentMetadataViewModel"`
+					} `json:"metadata"`
+				} `json:"pageHeaderViewModel"`
+			} `json:"content"`
+		} `json:"pageHeaderRenderer"`
+	} `json:"header"`
 	Metadata struct {
 		Channel struct {
 			Title      string `json:"title"`
@@ -215,6 +242,7 @@ func parseChannelPage(page []byte) (ChannelInfo, error) {
 
 		Description: data.Metadata.Channel.Desc,
 	}
+	info.Subscribers = subscribersOf(data)
 	if logos := data.Metadata.Channel.Avatar.Thumbnails; len(logos) > 0 {
 		info.Avatar = logos[0].URL
 	}
@@ -224,6 +252,44 @@ func parseChannelPage(page []byte) (ChannelInfo, error) {
 		}
 	}
 	return info, nil
+}
+
+// subscribersOf reads the number of subscribers from the header of the page.
+// The header joins it with the number of videos in one text, and puts an icon
+// between them: "46.8M1.7K" with the icon at 5. Only the text before the icon is
+// read, and only when it is a plain number, so a form of another language gives
+// 0 and the count is left out. It is not guessed.
+func subscribersOf(data channelData) int64 {
+	for _, row := range data.Header.Page.Content.View.Metadata.Content.Rows {
+		for _, part := range row.Parts {
+			runes := []rune(part.Text.Content)
+			if len(part.Text.Runs) == 0 || part.Text.Runs[0].Start <= 0 || part.Text.Runs[0].Start > len(runes) {
+				continue
+			}
+			if n := parseCompactCount(string(runes[:part.Text.Runs[0].Start])); n > 0 {
+				return n
+			}
+		}
+	}
+
+	return 0
+}
+
+var compactCount = regexp.MustCompile(`^(\d{1,3}(?:\.\d{1,2})?)([KMB]?)$`)
+
+// parseCompactCount reads "1.7K", "46.8M" or "950". It gives 0 for anything else.
+func parseCompactCount(s string) int64 {
+	m := compactCount.FindStringSubmatch(strings.TrimSpace(s))
+	if m == nil {
+		return 0
+	}
+	n, err := strconv.ParseFloat(m[1], 64)
+	if err != nil {
+		return 0
+	}
+	scale := map[string]float64{"": 1, "K": 1e3, "M": 1e6, "B": 1e9}[m[2]]
+
+	return int64(math.Round(n * scale))
 }
 
 // browseList runs a listing and ends it with the events Search ends with. empty

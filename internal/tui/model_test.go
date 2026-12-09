@@ -3229,6 +3229,19 @@ func TestTheChannelCardGetsItsLogoAndDescriptionAndEscGoesBack(t *testing.T) {
 		t.Fatalf("the card should have the description and the logo: %+v", card)
 	}
 
+	// The page also gives the handle and the subscribers, as a channel result has.
+	m.items[0].Description, m.items[0].Thumbnail = "", ""
+	m.channelDescs[testChannelID] = descAsked
+	m.applyChannelDescription(channelDescMsg{id: testChannelID, handle: "@TheX", subs: 46_800_000})
+	if facts := channelFacts(m.items[0]); strings.Join(facts, " ") != "@TheX 46.8M subscribers" {
+		t.Fatalf("facts = %q", facts)
+	}
+	m.channelDescs[testChannelID] = descAsked
+	m.applyChannelDescription(channelDescMsg{id: testChannelID, handle: "not a handle", subs: 5})
+	if m.items[0].UploaderID != "@TheX" || m.items[0].SubscriberCount != 46_800_000 {
+		t.Fatalf("a known handle or count was replaced: %+v", m.items[0])
+	}
+
 	// A channel result that has a picture keeps it.
 	m.items[0].Thumbnail = "https://yt3.ggpht.com/mine"
 	m.channelDescs[testChannelID] = descAsked
