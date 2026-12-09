@@ -102,7 +102,7 @@ func runComments(ctx context.Context, id string, loc locale.Locale, spec string)
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 
-	args := loc.YtDlpArgs("max_comments="+spec, "comment_sort=top", "player_skip=js,configs")
+	args := loc.YtDlpArgs("max_comments="+spec, "comment_sort=top", "player_skip=js")
 	args = append(args,
 		"--skip-download", "--write-comments", "--no-warnings", "--no-playlist", "--ignore-no-formats-error",
 		"--socket-timeout", "7", "--extractor-retries", "1", "--retries", "1", "--dump-single-json",
