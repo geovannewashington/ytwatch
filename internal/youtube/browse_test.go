@@ -292,25 +292,33 @@ func TestParseChannelPageReadsTheTabsTheChannelHas(t *testing.T) {
 }
 
 func TestParseChannelPageReadsTheSubscribers(t *testing.T) {
-	page := func(content string, start int) []byte {
+	page := func(parts string) []byte {
 		return []byte(`<script>var ytInitialData = {"metadata":{"channelMetadataRenderer":{"externalId":"UCthex"}},` +
 			`"header":{"pageHeaderRenderer":{"content":{"pageHeaderViewModel":{"metadata":{"contentMetadataViewModel":{"metadataRows":[` +
-			`{"metadataParts":[{"text":{"content":"@TheX"}},{"text":{"content":"` + content + `","attachmentRuns":[{"startIndex":` + strconv.Itoa(start) + `}]}}]}` +
-			`]}}}}}}};</script>`)
+			`{"metadataParts":[{"text":{"content":"@TheX"}},` + parts + `]}]}}}}}}};</script>`)
+	}
+	part := func(content, label string, start int) string {
+		runs := ""
+		if start > 0 {
+			runs = `,"attachmentRuns":[{"startIndex":` + strconv.Itoa(start) + `}]`
+		}
+		return `{"accessibilityLabel":"` + label + `","text":{"content":"` + content + `"` + runs + `}}`
 	}
 	for _, tt := range []struct {
-		name, content string
-		start         int
-		want          int64
+		name, parts string
+		want        int64
 	}{
-		{"millions", "46.8M1.7K", 5, 46_800_000},
-		{"thousands", "950K12", 4, 950_000},
-		{"small", "8712", 2, 87},
-		{"another language", "46,8 mi1,7 mil", 8, 0},
-		{"icon out of range", "46.8M", 99, 0},
-		{"no icon", "46.8M", 0, 0},
+		{"joined with an icon", part("46.8M1.7K", "46.8 million subscribers, 1.7K videos", 5), 46_800_000},
+		{"joined, thousands", part("950K12", "950 thousand subscribers, 12 videos", 4), 950_000},
+		{"joined, small", part("8712", "87 subscribers, 12 videos", 2), 87},
+		{"separate parts", part("16.9M subscribers", "16.9 million subscribers", 0) + "," + part("8K videos", "", 0), 16_900_000},
+		{"one subscriber", part("1 subscriber", "1 subscriber", 0), 1},
+		{"hidden count keeps the videos out", part("8K videos", "", 0), 0},
+		{"joined without subscribers", part("1.7K", "1.7K videos", 4), 0},
+		{"another language", part("46,8 mi de inscritos", "46,8 milhões de inscritos", 0), 0},
+		{"icon out of range", part("46.8M", "46.8 million subscribers", 99), 0},
 	} {
-		info, err := parseChannelPage(page(tt.content, tt.start))
+		info, err := parseChannelPage(page(tt.parts))
 		if err != nil {
 			t.Fatalf("%s: %v", tt.name, err)
 		}

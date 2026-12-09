@@ -153,7 +153,8 @@ type channelData struct {
 						Content struct {
 							Rows []struct {
 								Parts []struct {
-									Text struct {
+									Label string `json:"accessibilityLabel"`
+									Text  struct {
 										Content string `json:"content"`
 										Runs    []struct {
 											Start int `json:"startIndex"`
@@ -255,19 +256,31 @@ func parseChannelPage(page []byte) (ChannelInfo, error) {
 }
 
 // subscribersOf reads the number of subscribers from the header of the page.
-// The header joins it with the number of videos in one text, and puts an icon
-// between them: "46.8M1.7K" with the icon at 5. Only the text before the icon is
-// read, and only when it is a plain number, so a form of another language gives
-// 0 and the count is left out. It is not guessed.
+// It has two forms. One part can say "16.9M subscribers", with the number of
+// videos in a part of its own. Or one part joins them with an icon between:
+// "46.8M1.7K" with the icon at 5. Only a part that talks about subscribers is
+// read, so the number of videos is never taken for it, and only a plain number
+// is read, so a form of another language gives 0 and the count is left out. It
+// is not guessed.
 func subscribersOf(data channelData) int64 {
 	for _, row := range data.Header.Page.Content.View.Metadata.Content.Rows {
 		for _, part := range row.Parts {
-			runes := []rune(part.Text.Content)
-			if len(part.Text.Runs) == 0 || part.Text.Runs[0].Start <= 0 || part.Text.Runs[0].Start > len(runes) {
+			content := part.Text.Content
+			if len(part.Text.Runs) > 0 {
+				runes := []rune(content)
+				if start := part.Text.Runs[0].Start; start > 0 && start <= len(runes) {
+					content = string(runes[:start])
+				} else {
+					continue
+				}
+			}
+			if !strings.Contains(strings.ToLower(part.Label+" "+part.Text.Content), "subscriber") {
 				continue
 			}
-			if n := parseCompactCount(string(runes[:part.Text.Runs[0].Start])); n > 0 {
-				return n
+			if fields := strings.Fields(content); len(fields) > 0 {
+				if n := parseCompactCount(fields[0]); n > 0 {
+					return n
+				}
 			}
 		}
 	}
