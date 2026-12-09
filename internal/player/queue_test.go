@@ -336,9 +336,9 @@ func TestStartSkipsTheJavaScriptPlayerUnlessWebSafariIsAsked(t *testing.T) {
 		wantClient string
 		wantSkip   string
 	}{
-		{"default", Options{}, nil, "player_client=default;", "player_skip=configs,js"},
-		{"retry", Options{WebSafari: true}, nil, "player_client=default,web_safari;", "player_skip=configs\n"},
-		{"cookies", Options{}, func(c *config.Config) { c.MPV.CookiesFromBrowser = "firefox" }, "player_client=default,web_safari;", "player_skip=configs\n"},
+		{"default", Options{}, nil, "player_client=default;", "player_skip=js"},
+		{"retry", Options{WebSafari: true}, nil, "player_client=default,web_safari;", "skip=translated_subs\n"},
+		{"cookies", Options{}, func(c *config.Config) { c.MPV.CookiesFromBrowser = "firefox" }, "player_client=default,web_safari;", "skip=translated_subs\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out := fakeMPV(t)
@@ -352,6 +352,9 @@ func TestStartSkipsTheJavaScriptPlayerUnlessWebSafariIsAsked(t *testing.T) {
 			}
 			_ = p.Wait()
 			data, _ := os.ReadFile(out)
+			if strings.Contains(string(data), "configs") {
+				t.Errorf("configs must not be skipped (it breaks yt-dlp):\n%s", data)
+			}
 			if !strings.Contains(string(data), tc.wantClient) || !strings.Contains(string(data), tc.wantSkip) {
 				t.Errorf("want %q and %q in:\n%s", tc.wantClient, tc.wantSkip, data)
 			}

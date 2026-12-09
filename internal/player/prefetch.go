@@ -70,12 +70,15 @@ func streamDir() (string, error) {
 // lookupSettings are the format and the YouTube client options that mpv gives
 // yt-dlp for a playback.
 func lookupSettings(cfg config.Config, opts Options) (format, extractorArgs string) {
-	client, skip := "default", "configs,js"
+	// "configs" is never skipped: with it yt-dlp 2026.12.06 fails with "cannot
+	// access local variable 'new_player_ytcfg'" for every client but the one
+	// of the watch page.
+	client, skip := "default", ";player_skip=js"
 	if opts.WebSafari || cfg.MPV.CookiesFromBrowser != "" {
-		client, skip = "default,web_safari", "configs"
+		client, skip = "default,web_safari", ""
 	}
 
-	return formatFor(opts), "youtube:player_client=" + client + ";skip=translated_subs;player_skip=" + skip
+	return formatFor(opts), "youtube:player_client=" + client + ";skip=translated_subs" + skip
 }
 
 // lookupArgs are the arguments for yt-dlp that give the same answer as the
