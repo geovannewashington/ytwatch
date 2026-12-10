@@ -132,6 +132,9 @@ type UI struct {
 	// RelativeNumbers shows, left of each result, how many rows it is from the
 	// selected one, so that a count such as 5j reaches it.
 	RelativeNumbers bool
+	// Mouse turns the mouse on: the wheel, clicks and double clicks. The
+	// terminal then gives the mouse to ytwatch, so selecting text needs Shift.
+	Mouse bool
 }
 
 // Cache limits the thumbnail cache. Files older than MaxAgeDays are deleted
@@ -261,7 +264,7 @@ func Default() Config {
 		History:  History{Enabled: true, MaxAgeDays: 30, MaxEntries: 100, Resume: true},
 		Preview:  Preview{HideOnBlur: true},
 		Cache:    Cache{MaxAgeDays: 7, MaxSizeMB: 100},
-		UI:       UI{Animations: "full", ResultsWidth: 53, FPS: 60},
+		UI:       UI{Animations: "full", ResultsWidth: 53, FPS: 60, Mouse: true},
 	}
 }
 
@@ -473,6 +476,9 @@ func (c *Config) set(section, key, raw string) error {
 		if c.UI.FPS, err = parseBoundedInt(raw, MaxFPS); err == nil && c.UI.FPS < MinFPS {
 			err = fmt.Errorf("%d is below %d", c.UI.FPS, MinFPS)
 		}
+
+	case "ui.mouse":
+		c.UI.Mouse, err = strconv.ParseBool(raw)
 
 	case "ui.relative_numbers":
 		c.UI.RelativeNumbers, err = strconv.ParseBool(raw)

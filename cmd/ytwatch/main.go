@@ -146,7 +146,11 @@ func main() {
 	if command.launch.FPS > 0 {
 		fps = command.launch.FPS
 	}
-	program := tea.NewProgram(model, tea.WithOutput(terminal), tea.WithAltScreen(), tea.WithReportFocus(), tea.WithFPS(fps))
+	options := []tea.ProgramOption{tea.WithOutput(terminal), tea.WithAltScreen(), tea.WithReportFocus(), tea.WithFPS(fps)}
+	if cfg.UI.Mouse {
+		options = append(options, tea.WithMouseCellMotion())
+	}
+	program := tea.NewProgram(model, options...)
 	model.Attach(program.Send)
 
 	if _, err := program.Run(); err != nil {

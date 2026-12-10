@@ -56,6 +56,9 @@ type commentsView struct {
 	// width and room are the size of the last draw, which scrolling needs.
 	width, room int
 	more        bool // the comment under the cursor goes on below the pane
+	// lineRows is the comment that each line of the last draw belongs to, so a
+	// click on a line finds its comment.
+	lineRows []commentRow
 }
 
 // commentsMsg is the answer of a read of top comments.
@@ -663,13 +666,19 @@ func (c *commentsView) visibleLines(rows []commentRow, width, room int) []string
 	c.more = len(block(cursor))-skip > room
 
 	var lines []string
+	c.lineRows = c.lineRows[:0]
 	for i := top; i < len(rows) && len(lines) < room; i++ {
+		shown := block(i)
 		if i == cursor {
-			lines = append(lines, block(i)[skip:]...)
-			continue
+			shown = shown[skip:]
 		}
-		lines = append(lines, block(i)...)
+		lines = append(lines, shown...)
+		for range shown {
+			c.lineRows = append(c.lineRows, rows[i])
+		}
 	}
+
+	c.lineRows = c.lineRows[:min(len(c.lineRows), room)]
 
 	return lines[:min(len(lines), room)]
 }

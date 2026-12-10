@@ -216,6 +216,9 @@ type Model struct {
 	animations   int                      // animOff, animMinimal or animFull, see fx.go
 	fx           fxState
 	clock        func() time.Time // replaces time.Now in tests
+	click        lastClick        // the last click on a result, for the double click
+	drag         dragState        // what the held mouse button is doing
+	mouseOn      bool             // the terminal sends the mouse to ytwatch (m turns it on and off)
 	margin       int              // empty columns left of the layout when the terminal is wider than maxWidth
 	confirmQuit  bool             // waiting for y/n after q or Ctrl+C
 	undo         *undoAction
@@ -388,6 +391,7 @@ func New(initialQuery string) *Model {
 // SetConfig applies the user configuration; call it before running the program.
 func (m *Model) SetConfig(cfg config.Config) {
 	m.cfg = cfg
+	m.mouseOn = cfg.UI.Mouse
 	m.audioOnly = cfg.General.AudioOnly
 	m.quality = quality.Normalize(cfg.General.Quality)
 	m.leftShare = cfg.UI.ResultsWidth
@@ -1420,6 +1424,10 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.spinnerFrame = (m.spinnerFrame + 1) % len(eqFrames)
 		return m, tickAnimation()
 
+	case tea.MouseMsg:
+		cmd := m.handleMouse(msg)
+		return m, tea.Batch(cmd, m.loadMore(), m.loadChannelDescription())
+
 	case tea.KeyMsg:
 		m.playFirst = false // the user took over, so a later search does not play by itself
 		if m.confirmQuit {
@@ -2154,6 +2162,20 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 	case "r":
 		return m.beginSearch(m.query)
 
+	case "m":
+		// With the mouse on, the terminal cannot select text. Turning it off
+		// gives the mouse back to the terminal, so text can be copied.
+		m.mouseOn = !m.mouseOn
+		m.drag = dragState{}
+		if m.mouseOn {
+			m.status = "Mouse on" + noteMark + "m gives it back to the terminal"
+			return tea.EnableMouseCellMotion
+		}
+
+		m.status = "Mouse off" + noteMark + "select text with it, m turns it on"
+
+		return tea.DisableMouse
+
 	case "t":
 		next := theme.Next(m.themeName)
 		ApplyTheme(next)
@@ -2716,6 +2738,23 @@ func (m *Model) resizePanes(step int) tea.Cmd {
 	}
 
 	m.leftShare = min(max(m.paneShare()+step, config.MinResultsWidth), config.MaxResultsWidth)
+	m.status = fmt.Sprintf("Results pane at %d%%", m.leftShare) + noteMark + "= resets" + noteMark + "not saved, see results_width in [ui] in the README"
+
+	return m.redrawPanes()
+}
+
+// setShare puts the border of the panes so that the results have share percent.
+func (m *Model) setShare(share int) tea.Cmd {
+	if m.width < wideWidth || len(m.items) == 0 {
+		return nil
+	}
+
+	share = min(max(share, config.MinResultsWidth), config.MaxResultsWidth)
+	if share == m.leftShare {
+		return nil
+	}
+
+	m.leftShare = share
 	m.status = fmt.Sprintf("Results pane at %d%%", m.leftShare) + noteMark + "= resets" + noteMark + "not saved, see results_width in [ui] in the README"
 
 	return m.redrawPanes()
@@ -4278,7 +4317,7 @@ func (m *Model) renderHelp() string {
 		{"d  D  a  Q", "Download / downloads panel / audio only / quality"},
 		{"u", "Undo a play, or pause a download (10 s)"},
 		{"o  y  C", "Open / copy a link (3o: link 3) · read comments"},
-		{"t", "Next color theme"},
+		{"t  m", "Next color theme / mouse on or off (to copy text)"},
 		{"?  q", "Close this help / quit"},
 	}
 	notes := []string{"Vim motions work too: gg, G, 5j, Ctrl+d and so on."}
