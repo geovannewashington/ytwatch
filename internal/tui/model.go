@@ -3557,7 +3557,7 @@ func (m *Model) renderHeader() string {
 	brand := titleStyle.Render("ytwatch") +
 		searchStyle.Render(" 🌼 ") +
 		taglineStyle.Render("a calm way to find and watch YouTube from your terminal")
-	searchLine := searchStyle.Render("> ")
+	searchLine := searchStyle.Render("❯ ")
 	shownQuery := drawable(m.query) // whatever put it there, it is drawn safe
 	if m.narrowTyping {
 		searchLine = searchStyle.Render("/ ") // the line filters the results
@@ -3762,7 +3762,7 @@ func (m *Model) renderResultRows(width, height int) string {
 		selected := i == m.selected
 		cursor := "  "
 		if selected {
-			cursor = "> "
+			cursor = "❯ "
 		}
 
 		badge := ""

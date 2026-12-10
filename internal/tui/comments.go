@@ -497,7 +497,7 @@ func (c *commentsView) commentBlock(r commentRow, width int) []string {
 	}
 	prefix := indent
 	if selected {
-		prefix = indent[:len(indent)-2] + "> "
+		prefix = indent[:len(indent)-2] + "❯ "
 	}
 	width -= len(indent)
 
