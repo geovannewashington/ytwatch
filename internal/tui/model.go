@@ -4574,6 +4574,10 @@ func sanitize(s string) string {
 			return ' '
 		case r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0):
 			return -1
+		case r == 0x2764:
+			return '♥' // the red heart is a text symbol that terminals draw with 1 or 2 cells
+		case isWideEmoji(r):
+			return r
 		case r == 0x200d || (r >= 0xfe00 && r <= 0xfe0f) || (r >= 0x2190 && r <= 0x2bff) || r >= 0x1f000:
 			return -1
 		case unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Mc, r):

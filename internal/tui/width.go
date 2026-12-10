@@ -1,5 +1,7 @@
 package tui
 
+import "github.com/charmbracelet/x/ansi"
+
 // The screen is drawn line by line, and every line must be as wide as the
 // terminal thinks it is. A character that the width library counts differently
 // from the terminal makes a line wider than the screen: the terminal wraps it,
@@ -66,6 +68,20 @@ var unsafeWidth = [...][2]rune{
 	{0x1FADF, 0x1FADF},
 	{0x1FAE9, 0x1FAEA},
 	{0x1FAEF, 0x1FAEF},
+}
+
+// isWideEmoji reports whether r is an emoji that has its own emoji picture
+// and is 2 cells wide on its own, like the face 😀 or the fire 🔥. Terminals
+// agree on the width of these, unlike the emoji that are made of a symbol and a
+// variation selector (❤️), joined with a zero width joiner (👨‍👩‍👧) or
+// changed by a skin tone, which stay removed. The characters that tmux measures
+// differently are left out as well (see unsafeWidth).
+func isWideEmoji(r rune) bool {
+	if r < 0x231A || r > 0x1FAFF || (r > 0x2BFF && r < 0x1F000) || widthIsUnsafe(r) {
+		return false
+	}
+
+	return ansi.StringWidth(string(r)) == 2
 }
 
 // widthIsUnsafe reports whether the width of r is not the same for the width

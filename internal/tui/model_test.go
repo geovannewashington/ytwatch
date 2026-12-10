@@ -20,6 +20,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/muesli/termenv"
 
 	"github.com/geovannewashington/ytwatch/internal/config"
@@ -939,12 +940,12 @@ func TestClosingAPlaylistTellsWhenTheSearchWasStoppedEarly(t *testing.T) {
 }
 
 func TestInputCursorStaysWhereTheTextIsWithRemovedCharacters(t *testing.T) {
-	// The emoji is not printed, so the cursor after "a🎉" is after "a".
-	before, under, after := inputParts("a🎉b", 2)
+	// The soft hyphen is not printed, so the cursor after "a" and it is after "a".
+	before, under, after := inputParts("a\u00adb", 2)
 	if string(before) != "a" || string(under) != "b" || string(after) != "" {
 		t.Fatalf("parts = %q %q %q", string(before), string(under), string(after))
 	}
-	before, under, after = inputParts("go 🎉 lang", 3)
+	before, under, after = inputParts("go \u00ad lang", 3)
 	if string(before) != "go " || string(under) != "" || string(after) != " lang" {
 		t.Fatalf("parts = %q %q %q", string(before), string(under), string(after))
 	}
@@ -2293,14 +2294,14 @@ func TestThePreviewOpensWithoutMakingTheFrameTallerThanTheTerminal(t *testing.T)
 }
 
 func TestATitleThatIsEmptyOnceCleanedGetsAPlaceholder(t *testing.T) {
-	short := media.Video{ID: "short000001", Title: "\U0001F51C\U0001F384", Duration: 20, Short: true, URL: "https://www.youtube.com/shorts/short000001"}
+	short := media.Video{ID: "short000001", Title: "\U0001F3FB\u200d\U0001F3FC", Duration: 20, Short: true, URL: "https://www.youtube.com/shorts/short000001"}
 	if got := displayTitle(short); got != "Untitled Short" {
 		t.Errorf("an emoji-only Short = %q", got)
 	}
 	if got := displayTitle(media.Video{ID: "video000001", Title: "\u200b "}); got != "Untitled video" {
 		t.Errorf("an invisible title = %q", got)
 	}
-	if got := displayTitle(media.Video{ID: "video000002", Title: "A title \U0001F384"}); got != "A title" && got != "A title " {
+	if got := displayTitle(media.Video{ID: "video000002", Title: "A title \U0001F384"}); got != "A title \U0001F384" {
 		t.Errorf("a normal title keeps its text = %q", got)
 	}
 
@@ -2899,8 +2900,8 @@ func TestNoLineOfTheScreenHoldsACharacterThatTerminalsMeasureDifferently(t *test
 
 func TestTheFilterIgnoresWhatTheScreenNeverShows(t *testing.T) {
 	// The titles are matched as they are shown, so the pattern is too: a soft
-	// hyphen or an emoji that was pasted must not stop a match.
-	if !fuzzyMatch("Verwendung", "ver­wen­dung \U0001F600") {
+	// hyphen or an emoji that is not drawn must not stop a match.
+	if !fuzzyMatch("Verwendung", "ver­wen­dung \U0001F3FB") {
 		t.Error("the pattern is cleaned like the text")
 	}
 }
@@ -3289,5 +3290,25 @@ func TestEqualsPutsThePanesBackToTheConfiguredSplit(t *testing.T) {
 	m.handleKey(runeKey('='))
 	if m.leftShare != 40 {
 		t.Fatalf("a narrow terminal must not change the split: %d", m.leftShare)
+	}
+}
+
+func TestSanitizeKeepsEmojiThatAreTwoCellsWideEverywhere(t *testing.T) {
+	cases := map[string]string{
+		"fire \U0001F525":                   "fire \U0001F525",             // 🔥 has a picture of its own
+		"hi \U0001F600\U0001F389":           "hi \U0001F600\U0001F389",     // 😀🎉
+		"love \u2764\ufe0f":                 "love ♥",                      // the heart is drawn as the text one
+		"family \U0001F468\u200d\U0001F469": "family \U0001F468\U0001F469", // the joiner goes, the people stay
+		"wave \U0001F44B\U0001F3FD":         "wave \U0001F44B",             // the skin tone goes
+		"flag \U0001F1E7\U0001F1F7":         "flag ",                       // flags are letters in tmux
+		"arrow \u2192 star \u2B50":          "arrow  star \u2B50",          // ⭐ is wide, the arrow is not
+	}
+	for in, want := range cases {
+		if got := sanitize(in); got != want {
+			t.Errorf("sanitize(%q) = %q, want %q", in, got, want)
+		}
+		if got := lipgloss.Width(sanitize(in)); got != ansi.StringWidth(sanitize(in)) {
+			t.Errorf("the width of %q is not settled", in)
+		}
 	}
 }
