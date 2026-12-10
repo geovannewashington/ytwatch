@@ -867,7 +867,7 @@ func TestHelpIsShortAndHasNoDuplicateKeys(t *testing.T) {
 			rows++
 		}
 	}
-	if rows > 16 {
+	if rows > 28 { // every key has a line, under the heading of its group
 		t.Errorf("the help has %d lines of text, keep it short", rows)
 	}
 	for _, duplicate := range []string{"w / b", "n / N", "PageUp", "Ctrl+f", "0 / $", "H / M / L"} {

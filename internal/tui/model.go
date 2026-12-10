@@ -4467,62 +4467,158 @@ func (m *Model) renderFilters() string {
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, box)
 }
 
-func (m *Model) renderHelp() string {
-	// Only the main key for each action: the other ways that exist (w/b,
-	// Tab, PageUp and so on) are left out on purpose.
-	rows := [][2]string{
-		{"j k", "Move through the results"},
-		{"h l  ← →  =", "Switch panes · resize them · reset the size"},
-		{"Enter  B", "Play (all of a playlist) / browse a playlist"},
-		{"c  Tab", "Open the channel of a video / switch its tabs (3 Tab: tab 3)"},
-		{"s  gh  gl", "Play from the start / history / Watch later list"},
-		{"Esc  q  ?", "Back (quits on the main page) / quit / close this help"},
-		{"/  i  r  f", "Find in the results / edit the search / repeat it / filters"},
-		{"V  Space", "Select a range / mark one · Enter plays, d downloads"},
-		{"d  D  a  Q", "Download / downloads panel / audio only / quality"},
-		{"u  w", "Undo a play, or pause a download / save for later"},
-		{"o  y  C", "Open / copy a link (3o: link 3) · read comments"},
-		{"t  m", "Next color theme / mouse on or off (to copy text)"},
-		{"S  R  A  gf", "Follow a channel / refresh feeds / mark seen / open list"},
+// helpRow is a line of the help: the keys, what they do, and how important the
+// line is, 1 being the most. Only the main key for each action is listed: the
+// other ways that exist (w/b, PageUp and so on) are left out on purpose.
+type helpRow struct {
+	group, keys, text string
+	priority          int
+}
+
+// helpRows are the keys of the help, in the order of the screen. The groups
+// follow the key hints under the search line: moving, playing, finding, and the
+// lists you keep.
+func helpRows() []helpRow {
+	return []helpRow{
+		{"MOVE", "j k", "Move through the results", 1},
+		{"MOVE", "h l", "Switch between the panes", 3},
+		{"MOVE", "← → =", "Resize the panes / reset", 4},
+		{"MOVE", "Tab", "Switch the tabs of a channel", 4},
+		{"PLAY", "Enter", "Play / open / play a list", 1},
+		{"PLAY", "s", "Play from the start", 3},
+		{"PLAY", "d  D", "Download / downloads panel", 2},
+		{"PLAY", "a  Q", "Audio only / quality", 4},
+		{"PLAY", "u", "Undo a play, pause a download", 5},
+		{"PLAY", "B", "Browse a playlist", 3},
+		{"PLAY", "C", "Read the comments", 3},
+		{"PLAY", "o  y", "Open / copy a link (3o)", 4},
+		{"FIND", "i", "Edit the search", 1},
+		{"FIND", "/", "Find in the results", 2},
+		{"FIND", "f", "Search filters", 3},
+		{"FIND", "r", "Repeat the search", 5},
+		{"KEEP", "w", "Save for later / remove", 2},
+		{"KEEP", "S", "Follow a channel / unfollow", 2},
+		{"KEEP", "c", "Open the channel of a video", 2},
+		{"KEEP", "V  Space", "Select a range / mark one", 3},
+		{"KEEP", "gh", "History", 3},
+		{"KEEP", "gl", "Watch later list", 3},
+		{"KEEP", "gf", "Followed channels", 3},
+		{"KEEP", "R  A", "Refresh feeds / mark all seen", 4},
+		{"OTHER", "t", "Next color theme", 5},
+		{"OTHER", "m", "Mouse on/off (to copy text)", 4},
+		{"OTHER", "Esc", "Back (quits on the main page)", 1},
+		{"OTHER", "q  ?", "Quit / close this help", 1},
 	}
-	notes := []string{"Vim motions work too: gg, G, 5j, Ctrl+d and so on."}
+}
 
-	// Try the roomiest layout first and drop notes, padding and the blank
-	// line under the title until the box fits the terminal height.
-	layouts := []struct {
-		notes, titleGap bool
-		pad             int
-	}{{true, true, 1}, {false, true, 1}, {false, true, 0}, {false, false, 0}}
+// helpKeyWidth is the width of the column of keys in the help.
+const helpKeyWidth = 10
 
-	var box string
-	for _, layout := range layouts {
+// helpColumn draws the rows of the help that are in rows, width wide, under a
+// heading for each group.
+func helpColumn(rows []helpRow, width int, headings bool) []string {
+	var lines []string
+	group := ""
+	for _, row := range rows {
+		if headings && row.group != group {
+			if group != "" {
+				lines = append(lines, "")
+			}
+			group = row.group
+			lines = append(lines, panelTitleStyle.Render(group))
+		}
+
+		lines = append(lines, "  "+searchStyle.Render(padToWidth(row.keys, helpKeyWidth))+
+			helpStyle.Render(truncate(row.text, max(8, width-helpKeyWidth-2))))
+	}
+
+	return lines
+}
+
+func (m *Model) renderHelp() string {
+	all := helpRows()
+	note := "Vim motions work too: gg G 5j Ctrl+d"
+
+	// Two columns when the terminal is wide, one when it is not.
+	columns := 1
+	if m.width >= 104 {
+		columns = 2
+	}
+	boxWidth := min(columns*46+8, m.width-4)
+	inner := boxWidth - 4 // the padding at the sides
+	columnWidth := inner
+	if columns == 2 {
+		columnWidth = (inner - 4) / 2
+	}
+
+	build := func(rows []helpRow, withNote, titleGap bool, pad int, headings bool) string {
+		var left, right []string
+		if columns == 1 {
+			left = helpColumn(rows, columnWidth, headings)
+		} else {
+			// The groups are split where the left column is about half.
+			split, tallest := len(rows), len(helpColumn(rows, columnWidth, headings))
+			for i := 1; i < len(rows); i++ {
+				if rows[i].group == rows[i-1].group {
+					continue
+				}
+				first, second := len(helpColumn(rows[:i], columnWidth, headings)), len(helpColumn(rows[i:], columnWidth, headings))
+				if height := max(first, second); height < tallest {
+					split, tallest = i, height
+				}
+			}
+			left, right = helpColumn(rows[:split], columnWidth, headings), helpColumn(rows[split:], columnWidth, headings)
+		}
+
 		var b strings.Builder
 		b.WriteString(panelTitleStyle.Render("KEYS") + "\n")
-		if layout.titleGap {
+		if titleGap {
 			b.WriteString("\n")
 		}
 
-		for i, row := range rows {
-			b.WriteString("  " + searchStyle.Render(padToWidth(row[0], 12)) + helpStyle.Render(row[1]))
-			if i < len(rows)-1 {
-				b.WriteString("\n")
-			}
+		body := strings.Join(left, "\n")
+		if columns == 2 {
+			body = lipgloss.JoinHorizontal(lipgloss.Top,
+				lipgloss.NewStyle().Width(columnWidth+4).Render(strings.Join(left, "\n")),
+				strings.Join(right, "\n"))
+		}
+		b.WriteString(body)
+
+		if withNote {
+			b.WriteString("\n\n" + helpStyle.Render("  "+note))
 		}
 
-		if layout.notes {
-			b.WriteString("\n\n")
+		return helpBoxStyle.Padding(pad, 2).Width(boxWidth).Render(b.String())
+	}
 
-			for i, note := range notes {
-				b.WriteString(helpStyle.Render("  " + note))
-				if i < len(notes)-1 {
-					b.WriteString("\n")
+	// The roomiest layout that fits the height is used. When none does, the
+	// least important line goes, and the layouts are tried again. The note is
+	// kept as long as the terminal is tall enough and at least 10 lines are left;
+	// after that it is the note that goes.
+	layouts := []struct {
+		titleGap bool
+		pad      int
+		headings bool
+	}{{true, 1, true}, {true, 0, true}, {false, 0, true}, {false, 0, false}}
+
+	var box string
+	for _, withNote := range []bool{m.height >= 20, false} {
+		rows := slices.Clone(all)
+		for len(rows) >= 4 && (!withNote || len(rows) >= 10) {
+			for _, layout := range layouts {
+				box = build(rows, withNote, layout.titleGap, layout.pad, layout.headings)
+				if lipgloss.Height(box) <= m.height {
+					return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, box)
 				}
 			}
-		}
 
-		box = helpBoxStyle.Padding(layout.pad, 2).Width(min(78, m.width-4)).Render(b.String())
-		if lipgloss.Height(box) <= m.height {
-			break
+			drop := 0
+			for i, row := range rows {
+				if row.priority >= rows[drop].priority {
+					drop = i
+				}
+			}
+			rows = slices.Delete(rows, drop, drop+1)
 		}
 	}
 
