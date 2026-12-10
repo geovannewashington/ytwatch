@@ -13,19 +13,23 @@ import (
 )
 
 func TestTranscriptWordIsACommandOnlyForAVideo(t *testing.T) {
-	for args, want := range map[string]bool{
-		"transcript https://youtu.be/arj7oStGLkU":       true,
-		"transcript arj7oStGLkU":                        true,
-		"transcript --lang pt-BR arj7oStGLkU":           true,
-		"transcript arj7oStGLkU --lang=pt-BR":           true,
-		"transcript of a movie":                         false,
-		"transcript cats":                               false,
-		"transcript https://www.youtube.com/@someone":   false,
-		"transcript":                                    false,
-		"transcript https://youtu.be/arj7oStGLkU extra": false,
-	} {
-		if got := isTranscriptCommand(strings.Fields(args)); got != want {
-			t.Errorf("isTranscriptCommand(%q) = %v, want %v", args, got, want)
+	tests := []struct {
+		args string
+		want bool
+	}{
+		{"transcript https://youtu.be/arj7oStGLkU", true},
+		{"transcript arj7oStGLkU", true},
+		{"transcript --lang pt-BR arj7oStGLkU", true},
+		{"transcript arj7oStGLkU --lang=pt-BR", true},
+		{"transcript of a movie", false},
+		{"transcript cats", false},
+		{"transcript https://www.youtube.com/@someone", false},
+		{"transcript", false},
+		{"transcript https://youtu.be/arj7oStGLkU extra", false},
+	}
+	for _, tc := range tests {
+		if got := isTranscriptCommand(strings.Fields(tc.args)); got != tc.want {
+			t.Errorf("isTranscriptCommand(%q) = %v, want %v", tc.args, got, tc.want)
 		}
 	}
 }
@@ -82,26 +86,28 @@ func TestTranscriptUsesTheConfigLanguageWithoutTheFlag(t *testing.T) {
 }
 
 func TestTranscriptFailuresGoToStderrWithAnExitCode(t *testing.T) {
-	for name, tc := range map[string]struct {
+	tests := []struct {
+		name     string
 		args     []string
 		captions bool
 		err      error
 		code     int
 	}{
-		"no captions":  {[]string{"arj7oStGLkU"}, false, nil, 1},
-		"read failed":  {[]string{"arj7oStGLkU"}, true, errors.New("could not read the captions"), 1},
-		"not a video":  {[]string{"https://www.youtube.com/@someone"}, true, nil, 2},
-		"two links":    {[]string{"arj7oStGLkU", "jNQXAC9IVRw"}, true, nil, 2},
-		"no link":      {nil, true, nil, 2},
-		"unknown flag": {[]string{"--text", "arj7oStGLkU"}, true, nil, 2},
-	} {
+		{"no captions", []string{"arj7oStGLkU"}, false, nil, 1},
+		{"read failed", []string{"arj7oStGLkU"}, true, errors.New("could not read the captions"), 1},
+		{"not a video", []string{"https://www.youtube.com/@someone"}, true, nil, 2},
+		{"two links", []string{"arj7oStGLkU", "jNQXAC9IVRw"}, true, nil, 2},
+		{"no link", nil, true, nil, 2},
+		{"unknown flag", []string{"--text", "arj7oStGLkU"}, true, nil, 2},
+	}
+	for _, tc := range tests {
 		fakeTranscript(t, tc.captions, tc.err)
 		var out, errOut bytes.Buffer
 		code := runTranscript(tc.args, config.Default(), &out, &errOut)
 		// A failed read comes after the header, which went out early on purpose.
-		header := name == "read failed"
+		header := tc.name == "read failed"
 		if code != tc.code || (out.Len() != 0) != header || errOut.Len() == 0 {
-			t.Errorf("%s: code %d, stdout %q, stderr %q", name, code, out.String(), errOut.String())
+			t.Errorf("%s: code %d, stdout %q, stderr %q", tc.name, code, out.String(), errOut.String())
 		}
 	}
 }
