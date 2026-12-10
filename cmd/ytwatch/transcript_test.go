@@ -1,0 +1,122 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/geovannewashington/ytwatch/internal/config"
+	"github.com/geovannewashington/ytwatch/internal/locale"
+	"github.com/geovannewashington/ytwatch/internal/media"
+)
+
+func TestTranscriptWordIsACommandOnlyForAVideo(t *testing.T) {
+	for args, want := range map[string]bool{
+		"transcript https://youtu.be/arj7oStGLkU":       true,
+		"transcript arj7oStGLkU":                        true,
+		"transcript --lang pt-BR arj7oStGLkU":           true,
+		"transcript arj7oStGLkU --lang=pt-BR":           true,
+		"transcript of a movie":                         false,
+		"transcript cats":                               false,
+		"transcript https://www.youtube.com/@someone":   false,
+		"transcript":                                    false,
+		"transcript https://youtu.be/arj7oStGLkU extra": false,
+	} {
+		if got := isTranscriptCommand(strings.Fields(args)); got != want {
+			t.Errorf("isTranscriptCommand(%q) = %v, want %v", args, got, want)
+		}
+	}
+}
+
+func fakeTranscript(t *testing.T, captions bool, err error) *string {
+	t.Helper()
+	gotLanguages := new(string)
+	oldDetails, oldFetch := transcriptDetails, transcriptFetch
+	t.Cleanup(func() { transcriptDetails, transcriptFetch = oldDetails, oldFetch })
+	transcriptDetails = func(_ context.Context, v []media.Video, _ locale.Locale, found func(media.Video)) error {
+		found(media.Video{ID: v[0].ID, Title: "A talk", Channel: "Chan", Duration: 60, CaptionsKnown: true, Captions: captions})
+		return nil
+	}
+	transcriptFetch = func(_ context.Context, id string, _ locale.Locale, languages string) ([]string, string, error) {
+		*gotLanguages = languages
+		return []string{"Hello there."}, "en", err
+	}
+
+	return gotLanguages
+}
+
+func TestTranscriptPrintsOnlyTheTextToStdout(t *testing.T) {
+	languages := fakeTranscript(t, true, nil)
+	var out, errOut bytes.Buffer
+
+	cfg := config.Default()
+	cfg.MPV.Subtitles = "pt-BR"
+	code := runTranscript([]string{"arj7oStGLkU", "--lang", "en"}, cfg, &out, &errOut)
+
+	if code != 0 || errOut.Len() != 0 {
+		t.Fatalf("code %d, stderr %q", code, errOut.String())
+	}
+	for _, want := range []string{"A talk\n======", "Chan · 1:00", "watch?v=arj7oStGLkU", "Hello there."} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("stdout lacks %q:\n%s", want, out.String())
+		}
+	}
+	if *languages != "en" {
+		t.Errorf("languages = %q, want the --lang value", *languages)
+	}
+}
+
+func TestTranscriptUsesTheConfigLanguageWithoutTheFlag(t *testing.T) {
+	languages := fakeTranscript(t, true, nil)
+	cfg := config.Default()
+	cfg.MPV.Subtitles = "pt-BR"
+
+	runTranscript([]string{"arj7oStGLkU"}, cfg, &bytes.Buffer{}, &bytes.Buffer{})
+
+	if *languages != "pt-BR" {
+		t.Fatalf("languages = %q", *languages)
+	}
+}
+
+func TestTranscriptFailuresGoToStderrWithAnExitCode(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args     []string
+		captions bool
+		err      error
+		code     int
+	}{
+		"no captions":  {[]string{"arj7oStGLkU"}, false, nil, 1},
+		"read failed":  {[]string{"arj7oStGLkU"}, true, errors.New("could not read the captions"), 1},
+		"not a video":  {[]string{"https://www.youtube.com/@someone"}, true, nil, 2},
+		"two links":    {[]string{"arj7oStGLkU", "jNQXAC9IVRw"}, true, nil, 2},
+		"no link":      {nil, true, nil, 2},
+		"unknown flag": {[]string{"--text", "arj7oStGLkU"}, true, nil, 2},
+	} {
+		fakeTranscript(t, tc.captions, tc.err)
+		var out, errOut bytes.Buffer
+		code := runTranscript(tc.args, config.Default(), &out, &errOut)
+		// A failed read comes after the header, which went out early on purpose.
+		header := name == "read failed"
+		if code != tc.code || (out.Len() != 0) != header || errOut.Len() == 0 {
+			t.Errorf("%s: code %d, stdout %q, stderr %q", name, code, out.String(), errOut.String())
+		}
+	}
+}
+
+func TestTranscriptSendsTheHeaderBeforeTheCaptionsAreRead(t *testing.T) {
+	fakeTranscript(t, true, nil)
+	var out bytes.Buffer
+	seen := ""
+	transcriptFetch = func(context.Context, string, locale.Locale, string) ([]string, string, error) {
+		seen = out.String() // what the pipe has when the slow part starts
+		return []string{"Hello there."}, "en", nil
+	}
+
+	runTranscript([]string{"arj7oStGLkU"}, config.Default(), &out, &bytes.Buffer{})
+
+	if !strings.Contains(seen, "A talk") || strings.Contains(seen, "Hello there.") {
+		t.Fatalf("before the captions: %q", seen)
+	}
+}

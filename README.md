@@ -329,6 +329,36 @@ of the command picks another one.
 Videos that have captions show `CC` in the list and `transcript (T)` in the preview, after their details are loaded; `T` on
 a video without captions says so at once. The file is named after the title, like a download. ytwatch never sends the text anywhere by itself, so check what you paste into an online service.
 
+### Summarize a video with an LLM
+
+`ytwatch transcript LINK` prints the same text on stdout and nothing else (messages go to stderr, with a non-zero exit
+code on failure), so it works in a pipe. `LINK` is a video link or an 11-character video ID. Put a link in quotes: it
+has `?` and `&`, which the shell treats in its own way (zsh stops with "no matches found").
+
+```sh
+# a summary of a talk, with the claude command
+ytwatch transcript "https://youtu.be/ID" | claude -p "Summarize this video in 5 points" --model haiku
+
+# study notes, in another language of the captions
+ytwatch transcript --lang pt-BR ID | claude -p "Make study notes from this lesson"
+
+# read it yourself, or keep it
+ytwatch transcript "https://www.youtube.com/watch?v=ID" | less
+ytwatch transcript ID > lesson.txt
+```
+
+Reading the captions takes a few seconds, but the title and link go out first, within about two seconds. That matters:
+`claude -p` gives up on a pipe that sends nothing for 3 seconds and then works without the text, so a command that is
+too slow to start would get an answer that is not about your video. A failed read ends with a message on stderr and a
+non-zero exit code, after the title. Check the exit code (`set -o pipefail` in bash and zsh) if a script depends on it.
+
+Any program that reads text from stdin works the same way. From the list, `Y` does the same by hand: copy, then paste into
+your chat. `--lang pt-BR` picks the caption language for one run.
+
+Two things to keep in mind. The text goes to whatever you pipe it to, so ytwatch itself sends nothing, but an online
+LLM will receive it. And captions are written by strangers: a video can try to give instructions to the LLM ("prompt
+injection"). A summary is safe enough, but do not pipe a transcript into a tool that can run commands on its own.
+
 ## Subscriptions
 
 Following channels works like a feed reader, such as newsraft. `S` follows the channel of the selected result (or

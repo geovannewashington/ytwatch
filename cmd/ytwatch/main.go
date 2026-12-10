@@ -61,6 +61,17 @@ func main() {
 		os.Exit(runUpdate(args[1:], versionString(), os.Stdout, os.Stderr))
 	}
 
+	// "ytwatch transcript LINK" prints the text of the video and exits.
+	if isTranscriptCommand(args) {
+		cfg, err := config.Load()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "ytwatch: config error:", err)
+			cfg = config.Default()
+		}
+
+		os.Exit(runTranscript(args[1:], cfg, os.Stdout, os.Stderr))
+	}
+
 	installOnly := len(args) == 2 && args[1] == "--install-command"
 	if (len(args) == 1 || installOnly) && (args[0] == "doctor" || args[0] == "--doctor") {
 		cfg, err := config.Load()

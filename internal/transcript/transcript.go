@@ -134,16 +134,25 @@ type Header struct {
 // Render writes the text of the file: the video, a rule and the paragraphs
 // wrapped to Width columns.
 func Render(h Header, paragraphs []string) string {
+	return RenderHeader(h) + RenderBody(paragraphs)
+}
+
+// RenderHeader writes the top of the text, which ends with an empty line. The
+// command prints it before the captions are read, see runTranscript.
+func RenderHeader(h Header) string {
 	var b strings.Builder
 	title := clean(h.Title)
 	b.WriteString(ansi.Wrap(title, Width, "") + "\n")
 	b.WriteString(strings.Repeat("=", min(Width, max(3, ansi.StringWidth(title)))) + "\n")
 
 	var facts []string
-	for _, fact := range []string{clean(h.Channel), clean(h.Duration), clean(h.Language) + " captions"} {
-		if fact != "" && fact != "captions" {
+	for _, fact := range []string{clean(h.Channel), clean(h.Duration)} {
+		if fact != "" {
 			facts = append(facts, fact)
 		}
+	}
+	if language := clean(h.Language); language != "" {
+		facts = append(facts, language+" captions")
 	}
 	if len(facts) > 0 {
 		b.WriteString(strings.Join(facts, " · ") + "\n")
@@ -153,6 +162,13 @@ func Render(h Header, paragraphs []string) string {
 	}
 	b.WriteString("\n")
 
+	return b.String()
+}
+
+// RenderBody writes the paragraphs wrapped to Width columns, each followed by
+// an empty line except the last.
+func RenderBody(paragraphs []string) string {
+	var b strings.Builder
 	for _, p := range paragraphs {
 		for _, line := range strings.Split(ansi.Wrap(p, Width, ""), "\n") {
 			b.WriteString(strings.TrimRight(line, " ") + "\n")
