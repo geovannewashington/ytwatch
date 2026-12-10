@@ -467,20 +467,7 @@ local function chapter_at(t)
     return found and found.title or nil
 end
 
-local function draw_background(parts, l)
-    -- A dark band at the bottom and a lighter one at the top. Each layer reaches
-    -- the edge of the window, so the layers add up and there are no seams.
-    local layers = 22
-    local each = 1 - (1 - 0.74) ^ (1 / layers) -- the layers together are 74% dark
-    local height = 170 * S
-    for i = 0, layers - 1 do
-        parts[#parts + 1] = rect(0, H - height * (1 - i / layers), W, H, BLACK, each)
-    end
-    local top, light = 100 * S, 14
-    local each_top = 1 - (1 - 0.55) ^ (1 / light)
-    for i = 0, light - 1 do
-        parts[#parts + 1] = rect(0, 0, W, top * (1 - i / light), BLACK, each_top)
-    end
+local function draw_background(parts, l) -- only the title; there is no dark band
     local shown = title or media_title
     if shown and shown ~= "" then
         parts[#parts + 1] = text(l.margin + 6 * S, 18 * S, shown, 20 * S, WHITE, 1, 7)
