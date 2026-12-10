@@ -3515,10 +3515,13 @@ func (m *Model) layout() string {
 	return lipgloss.JoinVertical(lipgloss.Left, m.renderHeader(), m.renderBody(), m.renderFooter())
 }
 
-// keyHints is the line of keys under the search line. It shows the keys that
-// matter for what is selected; the help screen (?) has all of them.
+// keyHints is the line of keys under the search line. Every list has the same
+// line: the keys to move and to act on the selected result first, then the keys
+// that fit what it is, most important first, and always the same ones at the
+// end: find, search, how to go back, and help. The extra keys that do not fit
+// the width of the terminal are left out, the least important first. The help
+// screen (?) has all the keys.
 func (m *Model) keyHints() string {
-	v, hasSelection := m.selectedVideo()
 	switch {
 	case m.searchMode && m.query == "" && len(m.items) == 0:
 		return "Enter search · Up/Down past searches · Esc, then ? for help"
@@ -3527,30 +3530,100 @@ func (m *Model) keyHints() string {
 	case m.searchMode:
 		return "Enter search · Esc cancel · Up/Down past searches · Ctrl+U clear"
 	case m.visual:
-		return "j/k extend · Space mark · Enter play · d download · Esc cancel"
+		return "j/k extend · Space mark · Enter play · d download · w later · Esc cancel"
 	case len(m.marked) > 0:
-		return "j/k move · Space mark · Enter play · d download · Esc cancel"
-	case m.narrowBase != nil:
-		return "j/k move · Enter play · / find · i search · Esc show all · ? help"
-	case m.channel != nil && !hasSelection:
-		return "Tab tabs · Esc back · / find · i search · ? help"
-	case m.channel != nil && v.IsPlaylist():
-		return "j/k move · Enter play all · B browse · Tab tabs · Esc back · ? help"
-	case m.channel != nil:
-		return "j/k move · Enter play · d download · Tab tabs · Esc back · ? help"
-	case len(m.parents) > 0 && !hasSelection:
-		return "Esc back to results · / find · i search · ? help"
-	case len(m.parents) > 0:
-		return "j/k move · Enter play · d download · V select · Esc back · ? help"
-	case !hasSelection:
-		return "i search · f filters · ? help · q quit"
-	case v.IsPlaylist():
-		return "j/k move · Enter play all · B browse · V select · / find · i search · ? help"
-	case v.IsChannel():
-		return "j/k move · Enter browse channel · / find · i search · ? help"
+		return "j/k move · Space mark · Enter play · d download · w later · Esc cancel"
 	}
 
-	return "j/k move · Enter play · d download · c channel · gh history · V select · / find · i search · f filters · ? help"
+	v, hasSelection := m.selectedVideo()
+
+	var head, extras []string
+	if hasSelection {
+		head = []string{"j/k move", "Enter " + m.enterHint(v)}
+	}
+
+	back := "q quit"
+	switch {
+	case m.narrowBase != nil:
+		back = "Esc show all"
+	case m.channel != nil || len(m.parents) > 0:
+		back = "Esc back"
+	}
+
+	switch {
+	case !hasSelection:
+		extras = []string{"f filters", "gh history", "gl later", "gf follows"}
+	case v.FeedCard:
+		extras = []string{"S unfollow", "R refresh", "A mark seen"}
+	case v.IsChannel():
+		extras = []string{"S follow", "c channel"}
+	case v.IsPlaylist():
+		extras = []string{"B browse", "V select", "gh history"}
+	default:
+		later := "w later"
+		if m.isLater(v.ID) {
+			later = "w unsave"
+		}
+		extras = []string{"d download", later, "c channel", "V select", "S follow", "f filters", "gh history"}
+	}
+	if m.channel != nil {
+		extras = append([]string{"Tab tabs"}, extras...)
+	}
+
+	// Every key has a priority, 1 is the most important. When the line is too
+	// wide, the keys with the biggest number go first. The order on the line does
+	// not change.
+	type hint struct {
+		text     string
+		priority int
+	}
+
+	var line []hint
+	for _, h := range head {
+		line = append(line, hint{h, 1})
+	}
+	for i, e := range extras {
+		line = append(line, hint{e, 3 + i})
+	}
+	if hasSelection {
+		line = append(line, hint{"/ find", 5})
+	}
+	line = append(line, hint{"i search", 2}, hint{back, 2}, hint{"? help", 1})
+
+	text := func() string {
+		parts := make([]string, len(line))
+		for i, h := range line {
+			parts[i] = h.text
+		}
+
+		return strings.Join(parts, " · ")
+	}
+
+	for m.width > 0 && lipgloss.Width(text()) > m.width && len(line) > 1 {
+		drop := 0
+		for i, h := range line {
+			if h.priority >= line[drop].priority {
+				drop = i
+			}
+		}
+		line = slices.Delete(line, drop, drop+1)
+	}
+
+	return text()
+}
+
+// enterHint says what Enter does with v.
+func (m *Model) enterHint(v media.Video) string {
+	switch {
+	case v.FeedCard:
+		return "open"
+	case v.IsChannel():
+		return "browse channel"
+	case v.IsPlaylist():
+		return "play all"
+	}
+
+	return "play"
 }
 
 func (m *Model) renderHeader() string {
