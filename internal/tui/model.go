@@ -741,6 +741,9 @@ type channelView struct {
 	handle string
 	id     string
 	tab    int
+	// tabOpened is set once a tab was chosen on a channel that is already
+	// open, so that the wait says which tab opens, not the channel.
+	tabOpened bool
 	// tabs are the tabs the channel has, nil until its page tells.
 	tabs []int
 }
@@ -797,7 +800,7 @@ func (m *Model) applyChannelInfo(msg channelInfoMsg) tea.Cmd {
 	if slices.Contains(c.tabs, c.tab) {
 		return nil
 	}
-	c.tab = c.tabs[0]
+	c.tab, c.tabOpened = c.tabs[0], true
 	return m.startChannelTab()
 }
 
@@ -948,7 +951,7 @@ func (m *Model) switchChannelTab(step int) tea.Cmd {
 	}
 	n := len(tabs)
 	at := max(slices.Index(tabs, m.channel.tab), 0)
-	m.channel.tab = tabs[(at+step+n)%n]
+	m.channel.tab, m.channel.tabOpened = tabs[(at+step+n)%n], true
 
 	return m.startChannelTab()
 }
@@ -967,7 +970,7 @@ func (m *Model) jumpChannelTab(index int) tea.Cmd {
 	if tabs[index] == m.channel.tab {
 		return nil
 	}
-	m.channel.tab = tabs[index]
+	m.channel.tab, m.channel.tabOpened = tabs[index], true
 
 	return m.startChannelTab()
 }
@@ -3768,6 +3771,8 @@ func (m *Model) renderEmptyList(width, height int) []string {
 		message = "Type your search and press Enter"
 	case m.searchError != "":
 		message, mood = "Search failed: "+m.searchError, moodSad
+	case m.searching && m.channel != nil && m.channel.tabOpened:
+		message, mood = "Opening the "+strings.ToLower(youtube.ChannelTabs[m.channel.tab])+" tab...", moodSearching
 	case m.searching && m.channel != nil:
 		message, mood = "Opening the channel...", moodSearching
 	case m.searching && len(m.parents) > 0:
