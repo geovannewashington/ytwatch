@@ -181,7 +181,13 @@ func (v Video) ChannelName() string {
 }
 
 func (v Video) CanonicalURL() string {
-	for _, candidate := range []string{v.WebpageURL, v.OriginalURL, v.URL} {
+	for _, candidate := range [...]string{v.WebpageURL, v.OriginalURL, v.URL} {
+		if candidate == "" {
+			continue
+		}
+		if plainYouTubeURL(candidate) {
+			return candidate
+		}
 		parsed, err := url.Parse(candidate)
 		if err == nil && (parsed.Scheme == "https" || parsed.Scheme == "http") && parsed.Host != "" {
 			return candidate
@@ -193,6 +199,26 @@ func (v Video) CanonicalURL() string {
 	}
 
 	return ""
+}
+
+// plainYouTubeURL reports whether s is a youtube.com address made only of safe
+// characters. url.Parse always accepts these, so the common case skips the
+// parse, which the list draws for every row on every frame.
+func plainYouTubeURL(s string) bool {
+	const prefix = "https://www.youtube.com/"
+	if !strings.HasPrefix(s, prefix) {
+		return false
+	}
+	for i := len(prefix); i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case c == '/' || c == '?' || c == '=' || c == '&' || c == '-' || c == '_' || c == '.':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // ThumbnailCandidates lists thumbnail URLs from best to worst; the caller uses
