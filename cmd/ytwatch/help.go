@@ -104,6 +104,7 @@ func usageText(version string, r *lipgloss.Renderer, t theme.Theme) string {
 			{"d  D", "download (pick the format) / downloads panel"},
 			{"← → =", "resize the panes / reset the size"},
 			{"C", "read the comments"},
+			{"T  Y", "save / copy the transcript (to read it or give it to an LLM)"},
 			{"gh  gl  gf", "history / watch later (w saves) / followed channels (S follows)"},
 			{"?", "all the keys"},
 		}},

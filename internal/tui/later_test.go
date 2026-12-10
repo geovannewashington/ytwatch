@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -157,5 +159,66 @@ func TestWatchedVideosStayWhenRemoveWatchedIsOff(t *testing.T) {
 
 	if !m.isLater("video000000") {
 		t.Fatal("the video left the list with remove_watched off")
+	}
+}
+
+func TestTranscriptIsSavedInAFileOfTheDownloadFolder(t *testing.T) {
+	m := laterModel(t, 1)
+	cfg := config.Default()
+	cfg.Download.Dir = t.TempDir()
+	m.SetConfig(cfg)
+	m.transcribing = true
+
+	m.onTranscript(transcriptMsg{video: m.items[0], paragraphs: []string{"Hello there."}, language: "en"})
+
+	path := filepath.Join(cfg.Download.Dir, "transcripts", "Title video000000.txt")
+	data, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(data), "Hello there.") || m.transcribing {
+		t.Fatalf("file %q: %v %q, status %q", path, err, data, m.status)
+	}
+	if !strings.Contains(m.status, "Saved the transcript") {
+		t.Fatalf("status %q", m.status)
+	}
+}
+
+func TestTranscriptKeyIgnoresChannelsAndSaysWhyItFailed(t *testing.T) {
+	m := laterModel(t, 1)
+	m.items[0].URL = "https://www.youtube.com/@someone"
+	m.items[0].ID = "UCabcdefghijklmnopqrstuv"
+	if cmd := m.readTranscript(false); cmd != nil || !strings.Contains(m.status, "Only a video") {
+		t.Fatalf("status %q", m.status)
+	}
+
+	m.onTranscript(transcriptMsg{err: errors.New("this video has no captions")})
+	if !strings.Contains(m.status, "No transcript") || !strings.Contains(m.status, "no captions") {
+		t.Fatalf("status %q", m.status)
+	}
+}
+
+func TestTranscriptKeySaysAtOnceWhenTheVideoHasNoCaptions(t *testing.T) {
+	m := laterModel(t, 2)
+	m.items[0].CaptionsKnown = true
+	if cmd := m.readTranscript(false); cmd != nil || !strings.Contains(m.status, "no captions") || m.transcribing {
+		t.Fatalf("status %q", m.status)
+	}
+
+	m.items[1].CaptionsKnown, m.items[1].Captions = true, true
+	m.selected = 1
+	if cmd := m.readTranscript(false); cmd == nil || !m.transcribing {
+		t.Fatalf("no read started: %q", m.status)
+	}
+}
+
+func TestVideosWithCaptionsAreMarkedAndTheOthersAreNot(t *testing.T) {
+	m := laterModel(t, 2)
+	m.items[0].CaptionsKnown, m.items[0].Captions = true, true
+	m.items[1].CaptionsKnown = true
+
+	rows := ansi.Strip(m.renderResultRows(100, 20))
+	if strings.Count(rows, " · CC") != 1 {
+		t.Fatalf("CC marks in:\n%s", rows)
+	}
+	if !strings.Contains(ansi.Strip(m.renderPreview(60, 30)), "transcript (T)") {
+		t.Fatal("the preview does not say the video has a transcript")
 	}
 }

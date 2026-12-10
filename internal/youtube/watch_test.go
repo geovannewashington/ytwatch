@@ -491,3 +491,27 @@ func TestParseWatchPageReadsTheStoryboardSpec(t *testing.T) {
 		t.Error("a page without storyboards has no spec")
 	}
 }
+
+func TestCaptionsAreKnownOnlyWhenThePageIsPlayable(t *testing.T) {
+	withCaptions := recordingPlayer("abcdefghijk")
+	withCaptions["captions"] = map[string]any{"playerCaptionsTracklistRenderer": map[string]any{
+		"captionTracks": []any{map[string]any{"languageCode": "en"}},
+	}}
+	video, err := parseWatchPage(watchPage(t, withCaptions, nil), "abcdefghijk")
+	if err != nil || !video.CaptionsKnown || !video.Captions {
+		t.Fatalf("captions: %+v, err %v", video, err)
+	}
+
+	video, err = parseWatchPage(watchPage(t, recordingPlayer("abcdefghijk"), nil), "abcdefghijk")
+	if err != nil || !video.CaptionsKnown || video.Captions {
+		t.Fatalf("no captions: %+v, err %v", video, err)
+	}
+
+	// An age-restricted page has the video but never the caption list.
+	locked := recordingPlayer("abcdefghijk")
+	locked["playabilityStatus"] = map[string]any{"status": "LOGIN_REQUIRED"}
+	video, err = parseWatchPage(watchPage(t, locked, nil), "abcdefghijk")
+	if err != nil || video.CaptionsKnown || video.Captions {
+		t.Fatalf("login required: %+v, err %v", video, err)
+	}
+}

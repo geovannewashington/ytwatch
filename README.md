@@ -317,6 +317,18 @@ itself when you watch it to the end (`remove_watched = false` in `[later]` keeps
 `resume = true` in `[history]`, which is how ytwatch knows how far you got). The list is the file
 `~/.local/state/ytwatch/later.json` and is not synced with your YouTube account.
 
+## Transcripts
+
+Read a video instead of watching it, which is good for talks and lessons. `T` saves the transcript of the selected
+video as a text file in `transcripts/` inside your download folder, and `Y` copies it to the clipboard, so you can paste
+it into an LLM and ask for a summary. The text has the title, the channel and the link at the top, then paragraphs wrapped
+to 80 columns, without times. It uses the captions of the video in the languages of `subtitles` under `[mpv]`
+(English when empty). For each language it takes the original captions of the video before a translated copy, and a
+regional language such as `pt-BR` also tries `pt`. A video without captions in those languages has no transcript: `--lang`
+of the command picks another one.
+Videos that have captions show `CC` in the list and `transcript (T)` in the preview, after their details are loaded; `T` on
+a video without captions says so at once. The file is named after the title, like a download. ytwatch never sends the text anywhere by itself, so check what you paste into an online service.
+
 ## Subscriptions
 
 Following channels works like a feed reader, such as newsraft. `S` follows the channel of the selected result (or

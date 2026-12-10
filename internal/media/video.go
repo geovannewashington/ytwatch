@@ -92,6 +92,12 @@ type Video struct {
 	// watch page. The replay window cannot open without it.
 	ChatReplayToken string `json:"-"`
 
+	// CaptionsKnown is set when the watch page said whether the video has
+	// captions, and Captions tells it. The captions are what a transcript is
+	// made of. Before the lookup nothing is known, so nothing is shown.
+	CaptionsKnown bool `json:"-"`
+	Captions      bool `json:"-"`
+
 	// Detailed is set once a detail lookup has been merged in. Search results
 	// start without it.
 	Detailed bool `json:"-"`
@@ -676,6 +682,9 @@ func MergeDetails(base, details Video) Video {
 	}
 	if details.StoryboardSpec != "" {
 		base.StoryboardSpec = details.StoryboardSpec
+	}
+	if details.CaptionsKnown {
+		base.CaptionsKnown, base.Captions = true, details.Captions
 	}
 	if details.ChatReplayToken != "" {
 		base.ChatReplayToken = details.ChatReplayToken

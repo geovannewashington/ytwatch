@@ -214,6 +214,7 @@ type Model struct {
 	sockets      map[string]string        // mpv control sockets of the past streams that play, by video id
 	chats        map[string]*chat.Session // the chat replays that follow them, by video id
 	resumeDir    string                   // where mpv keeps the position of each video, see resume.go
+	transcribing bool                     // a transcript is being read
 	progress     map[string]time.Duration // the position of each video that was left, by video id
 	metaPath     string                   // the file of what is known of the videos played, see resume.Entry
 	meta         map[string]resume.Entry  // the history: what is known of each video played, by video id
@@ -1386,6 +1387,10 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		return m, nil
 
+	case transcriptMsg:
+		m.onTranscript(msg)
+		return m, nil
+
 	case playerExitedMsg:
 		m.refreshProgress() // mpv wrote the position when it quit
 
@@ -2314,6 +2319,12 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 
 	case "y":
 		return m.copyLink(hasCount, count)
+
+	case "T":
+		return m.readTranscript(false)
+
+	case "Y":
+		return m.readTranscript(true)
 	}
 
 	return nil
@@ -3905,6 +3916,9 @@ func (m *Model) renderResultRows(width, height int) string {
 		if text, ok := durationPart(v); ok {
 			meta += " · " + text
 		}
+		if v.Captions && !v.IsChannel() && !v.IsPlaylist() {
+			meta += " · CC"
+		}
 		if v.IsChannel() {
 			meta = strings.Join(channelFacts(v), " · ")
 		} else if v.IsPlaylist() {
@@ -4173,6 +4187,10 @@ func (m *Model) renderPreview(width, height int) string {
 
 		if v.ViewCount > 0 && !v.IsCurrentlyLive() {
 			stats = append(stats, v.ViewsText())
+		}
+
+		if v.Captions {
+			stats = append(stats, "transcript (T)")
 		}
 
 		if age := v.AgeText(time.Now()); age != "date n/a" && !v.IsUpcoming() {
@@ -4585,6 +4603,7 @@ func helpRows() []helpRow {
 		{"FIND", "f", "Search filters", 3},
 		{"FIND", "r", "Repeat the search", 5},
 		{"KEEP", "w", "Save for later / remove", 2},
+		{"KEEP", "T  Y", "Save / copy the transcript", 3},
 		{"KEEP", "S", "Follow a channel / unfollow", 2},
 		{"KEEP", "c", "Open the channel of a video", 2},
 		{"KEEP", "V  Space", "Select a range / mark one", 3},

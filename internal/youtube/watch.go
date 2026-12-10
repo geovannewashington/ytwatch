@@ -34,6 +34,12 @@ const (
 // playerResponse is the part of ytInitialPlayerResponse that ytwatch uses.
 // Unknown fields are skipped by the JSON decoder.
 type playerResponse struct {
+	// A page that is not playable (age, login, region) has no caption list
+	// even for a video that has captions.
+	Playability struct {
+		Status string `json:"status"`
+	} `json:"playabilityStatus"`
+
 	VideoDetails struct {
 		VideoID          string `json:"videoId"`
 		Title            string `json:"title"`
@@ -66,6 +72,15 @@ type playerResponse struct {
 			Spec string `json:"spec"`
 		} `json:"playerLiveStoryboardSpecRenderer"`
 	} `json:"storyboards"`
+
+	// The captions the video has. A video without any has no "captions" field.
+	Captions struct {
+		Renderer struct {
+			Tracks []struct {
+				Language string `json:"languageCode"`
+			} `json:"captionTracks"`
+		} `json:"playerCaptionsTracklistRenderer"`
+	} `json:"captions"`
 
 	// The size of the video tells a Short (tall) from other videos.
 	StreamingData struct {
@@ -355,6 +370,8 @@ func parseWatchPage(page []byte, id string) (media.Video, error) {
 	video.ChatReplayToken = data.chatReplayToken()
 	video.ChannelVerified, video.ChannelArtist = data.channelBadges()
 	video.Heatmap = data.heatmap()
+	video.CaptionsKnown = player.Playability.Status == "OK"
+	video.Captions = video.CaptionsKnown && len(player.Captions.Renderer.Tracks) > 0
 	video.StoryboardSpec = player.Storyboards.Renderer.Spec
 	if video.StoryboardSpec == "" {
 		video.StoryboardSpec = player.Storyboards.Live.Spec
