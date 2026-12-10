@@ -476,3 +476,16 @@ func TestRelativeNumbersAreOffByDefaultAndCheckedWhenSet(t *testing.T) {
 		t.Error("a string should be refused")
 	}
 }
+
+func TestRemoveWatchedIsOnByDefaultAndCheckedWhenSet(t *testing.T) {
+	if !Default().Later.RemoveWatched {
+		t.Fatal("remove_watched should be on by default")
+	}
+	cfg, err := Parse("[later]\nremove_watched = false\n")
+	if err != nil || cfg.Later.RemoveWatched {
+		t.Fatalf("remove_watched = %v, err = %v", cfg.Later.RemoveWatched, err)
+	}
+	if _, err := Parse("[later]\nremove_watched = \"yes\"\n"); err == nil {
+		t.Fatal("a text value was accepted")
+	}
+}

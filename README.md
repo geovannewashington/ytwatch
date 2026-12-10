@@ -305,6 +305,18 @@ command = ["nsxiv", "%l"]
 By the way, with ytwatch video descriptions matter again. Read this, YouTube content creators: we still read
 descriptions!
 
+## Watch later
+
+Some people pick videos during the day and watch them when they have time. `w` saves the selected video (or all the
+marked ones) for later, and `w` on a saved video removes it. Saved videos have a ★ before the title. `gl` (as in go later) or
+`ytwatch later` opens the list, the newest first. To save a video that a friend sent you, paste the link in the
+search line, press Enter and then `w` on it.
+
+The list holds 20 videos at most, so it doesn't fill with videos you will never watch. A video leaves the list by
+itself when you watch it to the end (`remove_watched = false` in `[later]` keeps it until you remove it; this needs
+`resume = true` in `[history]`, which is how ytwatch knows how far you got). The list is the file
+`~/.local/state/ytwatch/later.json` and is not synced with your YouTube account.
+
 ## History
 
 `gh` (as in go history) or `ytwatch history` (if you already know you want the history) lists the last 100 videos
@@ -429,6 +441,9 @@ enabled = true
 max_age_days = 30             # also how long the place in a video is remembered
 max_entries = 100
 resume = true                 # remember where you stopped in each video (needs enabled = true)
+
+[later]
+remove_watched = true        # a saved video leaves the list when you watch it to the end (needs resume = true)
 
 [ui]
 animations = "full"           # full, minimal (only progress) or off

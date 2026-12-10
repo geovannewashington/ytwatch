@@ -67,6 +67,7 @@ func usageText(version string, r *lipgloss.Renderer, t theme.Theme) string {
 		}},
 		{"COMMANDS", []helpRow{
 			{"history", "open the list of what you played"},
+			{"later", "open the videos you saved to watch later (w saves one)"},
 			{"continue", "play the last video you played, where you left it"},
 			{"doctor", "check the programs and the session ytwatch uses"},
 			{"update [--check]", "install the latest release, or only look for it"},

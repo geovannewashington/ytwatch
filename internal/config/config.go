@@ -29,6 +29,7 @@ type Config struct {
 	Theme    Theme
 	Preview  Preview
 	History  History
+	Later    Later
 	Cache    Cache
 	UI       UI
 	Search   Search
@@ -102,6 +103,13 @@ type History struct {
 	// start there the next time. It follows Enabled: with the history off,
 	// nothing is remembered. The positions are kept MaxAgeDays days.
 	Resume bool
+}
+
+// Later configures the Watch later list. RemoveWatched takes a saved video out
+// of the list when it was played to its end (it needs History.Resume, which
+// is what tells how far each video went).
+type Later struct {
+	RemoveWatched bool
 }
 
 // Resumes tells whether the position in the videos is remembered.
@@ -262,6 +270,7 @@ func Default() Config {
 		Chat:     Chat{Enabled: true},
 		Download: Download{Dir: "~/Downloads/ytwatch", VideoFormat: "mp4", AudioFormat: "m4a"},
 		History:  History{Enabled: true, MaxAgeDays: 30, MaxEntries: 100, Resume: true},
+		Later:    Later{RemoveWatched: true},
 		Preview:  Preview{HideOnBlur: true},
 		Cache:    Cache{MaxAgeDays: 7, MaxSizeMB: 100},
 		UI:       UI{Animations: "full", ResultsWidth: 53, FPS: 60, Mouse: true},
@@ -455,6 +464,9 @@ func (c *Config) set(section, key, raw string) error {
 		c.History.MaxEntries, err = parseBoundedInt(raw, 100000)
 	case "history.resume":
 		c.History.Resume, err = strconv.ParseBool(raw)
+
+	case "later.remove_watched":
+		c.Later.RemoveWatched, err = strconv.ParseBool(raw)
 
 	case "ui.animations":
 		var value string

@@ -22,6 +22,7 @@ import (
 	"github.com/geovannewashington/ytwatch/internal/config"
 	"github.com/geovannewashington/ytwatch/internal/download"
 	"github.com/geovannewashington/ytwatch/internal/history"
+	"github.com/geovannewashington/ytwatch/internal/later"
 	"github.com/geovannewashington/ytwatch/internal/links"
 	"github.com/geovannewashington/ytwatch/internal/locale"
 	"github.com/geovannewashington/ytwatch/internal/media"
@@ -296,6 +297,9 @@ type Model struct {
 	countPrefix string
 	pendingG    bool
 
+	laterPath string        // the file of Watch later, empty when there is none
+	later     []later.Entry // the saved videos, the newest first
+
 	metadataDone   bool
 	thumbnailPaths map[string]string
 	thumbLoadedAt  map[string]time.Time // when each thumbnail was downloaded
@@ -311,6 +315,7 @@ type Model struct {
 	prefetchSeq    int
 	streamCancel   context.CancelFunc
 	launchHistory  bool            // Init opens the history
+	launchLater    bool            // Init opens Watch later
 	playFirst      bool            // play the first result when the list is complete
 	streamAsked    string          // the video and mode the lookup was started for
 	prefetchTried  map[string]bool // asked once: in flight, done or failed
@@ -431,6 +436,12 @@ func (m *Model) Init() tea.Cmd {
 	var cmds []tea.Cmd
 	if n := len(m.unfinished); n > 0 {
 		m.status = fmt.Sprintf("%d unfinished downloads%sD, then p to resume", n, noteMark)
+	}
+	if m.launchLater {
+		if cmd := m.openLater(); cmd != nil {
+			m.searchMode = false
+			cmds = append(cmds, cmd)
+		}
 	}
 	if m.launchHistory {
 		if cmd := m.openHistory(); cmd != nil {
@@ -1363,6 +1374,8 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 
+		m.dropWatchedLater(msg.videos)
+
 		if player.NeedsWebSafari(msg.err) && !msg.opts.WebSafari {
 			// The faster way was refused or found no stream; web_safari is
 			// slower but works for these videos.
@@ -1864,6 +1877,9 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 		if key == "h" {
 			return m.openHistory() // gh: go to the history
 		}
+		if key == "l" {
+			return m.openLater() // gl: go to the videos saved for later
+		}
 		if key == "g" {
 			if m.focus == previewPane {
 				m.previewScroll = 0
@@ -2059,7 +2075,7 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 
 		return m.scheduleThumbnail()
 
-	case "w", "e", "n":
+	case "e", "n":
 		m.moveSelection(count)
 		m.focus = resultsPane
 
@@ -2161,6 +2177,11 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 
 	case "r":
 		return m.beginSearch(m.query)
+
+	case "w":
+		m.toggleLater()
+
+		return nil
 
 	case "m":
 		// With the mouse on, the terminal cannot select text. Turning it off
@@ -3724,6 +3745,9 @@ func (m *Model) renderResultRows(width, height int) string {
 		if v.IsPlaylist() {
 			prefix = playlistBadgeStyle.Render(playlistMarkOf(v) + " ")
 			titleWidth -= 2
+		} else if m.isLater(v.ID) {
+			prefix = searchStyle.Render(laterMark)
+			titleWidth -= 2
 		}
 
 		rowTitle := displayTitle(v)
@@ -4309,13 +4333,13 @@ func (m *Model) renderHelp() string {
 		{"h l  ← →  =", "Switch panes · resize them · reset the size"},
 		{"Enter  B", "Play (all of a playlist) / browse a playlist"},
 		{"c  Tab", "Open the channel of a video / switch its tabs (3 Tab: tab 3)"},
-		{"s  gh", "Play from the start / open the history"},
+		{"s  gh  gl", "Play from the start / history / Watch later list"},
 		{"Esc", "Back · quits on the main page"},
 		{"/  i  r", "Find in results or comments / edit search / repeat it"},
 		{"f", "Search filters: type, duration, date, license"},
 		{"V  Space", "Select a range / mark one · Enter plays, d downloads"},
 		{"d  D  a  Q", "Download / downloads panel / audio only / quality"},
-		{"u", "Undo a play, or pause a download (10 s)"},
+		{"u  w", "Undo a play, or pause a download / save for later"},
 		{"o  y  C", "Open / copy a link (3o: link 3) · read comments"},
 		{"t  m", "Next color theme / mouse on or off (to copy text)"},
 		{"?  q", "Close this help / quit"},

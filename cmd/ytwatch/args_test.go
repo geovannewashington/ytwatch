@@ -83,3 +83,14 @@ func TestParseArgsReadsTheFrameRate(t *testing.T) {
 		}
 	}
 }
+
+func TestParseArgsLaterIsAWordAlone(t *testing.T) {
+	got, _ := parseArgs([]string{"later"})
+	if got.query != "" || !got.launch.Later || got.launch.History {
+		t.Errorf("later = %+v %q", got.launch, got.query)
+	}
+	got, _ = parseArgs([]string{"later", "videos"})
+	if got.launch.Later || got.query != "later videos" {
+		t.Errorf("a search that starts with the word = %+v %q", got.launch, got.query)
+	}
+}

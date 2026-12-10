@@ -13,6 +13,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/geovannewashington/ytwatch/internal/config"
+	"github.com/geovannewashington/ytwatch/internal/later"
 	"github.com/geovannewashington/ytwatch/internal/player"
 	"github.com/geovannewashington/ytwatch/internal/preview"
 	"github.com/geovannewashington/ytwatch/internal/resume"
@@ -121,6 +122,7 @@ func main() {
 	model := tui.New(command.query)
 	model.SetKitty(preview.NewKitty(terminal, os.Getenv("TMUX") != ""), detected)
 	model.SetConfig(cfg)
+	model.SetLater(later.Path())
 	model.SetLaunch(command.launch)
 
 	// mpv may have kept playing after an earlier ytwatch quit, so nobody

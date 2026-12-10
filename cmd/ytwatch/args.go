@@ -28,7 +28,7 @@ type parsed struct {
 }
 
 // parseArgs reads the arguments after the program name. Options come first and
-// the rest is the search, or one of the words history and continue alone. "--"
+// the rest is the search, or one of the words history, later and continue alone. "--"
 // ends the options, for a search that starts with a hyphen.
 func parseArgs(args []string) (parsed, error) {
 	var (
@@ -120,6 +120,8 @@ func parseArgs(args []string) (parsed, error) {
 	switch p.query {
 	case "history":
 		p.query, p.launch.History = "", true
+	case "later":
+		p.query, p.launch.Later = "", true
 	case "continue":
 		p.query, p.launch.History, p.launch.Play = "", true, true
 	}

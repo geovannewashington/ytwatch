@@ -12,6 +12,7 @@ type Launch struct {
 	Quality string // empty keeps the one of the config
 	Audio   bool   // audio only, on top of the config
 	History bool   // start in the list of what was played
+	Later   bool   // start in the list of the videos saved for later
 	Play    bool   // play the first result as soon as the list is complete
 	FPS     int    // frames a second; zero keeps the one of the config
 }
@@ -24,5 +25,5 @@ func (m *Model) SetLaunch(l Launch) {
 		m.quality = quality.Normalize(l.Quality)
 	}
 	m.audioOnly = m.audioOnly || l.Audio
-	m.launchHistory, m.playFirst = l.History, l.Play
+	m.launchHistory, m.launchLater, m.playFirst = l.History, l.Later, l.Play
 }
