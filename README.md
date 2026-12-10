@@ -43,6 +43,10 @@ People who already have this mindset will find it easier, and probably almost ob
 - [Playing](#playing)
 - [Workspaces](#workspaces-or-why-tiling-window-manager-users-will-like-this)
 - [Links in the description](#links-in-the-description)
+- [Watch later](#watch-later)
+- [Transcripts](#transcripts)
+  - [Summarize a video with an LLM](#summarize-a-video-with-an-llm)
+- [Subscriptions](#subscriptions)
 - [History](#history)
 - [Channels and playlists](#channels-and-playlists)
 - [Comments](#comments)
@@ -207,6 +211,12 @@ Note that if you explicitly filter for something you hid (-t shorts, for example
 If you use Vim, you already know how to move and will feel at home: `hjkl` and all the good stuff.
 Press `?` to be reminded of all the keys ytwatch supports (use it and abuse it, it's a quick reference manual).
 
+The mouse works too, if you like to use it: the wheel scrolls, a click selects, a double click plays, dragging over the
+results selects a range, and dragging the border between the panes resizes them. A right click goes back, like `Esc`.
+Press `m` to turn the mouse off and let your terminal copy text (it is on by default, `mouse = false` under `[ui]` changes
+that). If you count your jumps like in Vim, `relative_numbers = true` under `[ui]` shows the distance to each result, so
+`5j` reaches the one marked 5.
+
 `←` and `→` make the panes bigger or smaller (for moments like, let's say, reading the comments) and `=` resets
 to the default split.
 
@@ -308,32 +318,37 @@ descriptions!
 ## Watch later
 
 Some people pick videos during the day and watch them when they have time. `w` saves the selected video (or all the
-marked ones) for later, and `w` on a saved video removes it. Saved videos have a ★ before the title. `gl` (as in go later) or
-`ytwatch later` opens the list, the newest first. To save a video that a friend sent you, paste the link in the
-search line, press Enter and then `w` on it.
+marked ones) for later, and `w` on a saved video removes it. Saved videos have a ★ before the title. `gl` (as in "go
+later") or `ytwatch later` opens the list, newest first. To save a video a friend sent you, paste the link in the search
+line, press `Enter` and then `w` on it.
 
-The list holds 20 videos at most, so it doesn't fill with videos you will never watch. A video leaves the list by
-itself when you watch it to the end (`remove_watched = false` in `[later]` keeps it until you remove it; this needs
-`resume = true` in `[history]`, which is how ytwatch knows how far you got). The list is the file
-`~/.local/state/ytwatch/later.json` and is not synced with your YouTube account.
+The list holds 20 videos at most, so it doesn't fill up with videos you will never watch. A video leaves the list by
+itself when you watch it to the end. Set `remove_watched = false` under `[later]` to keep it until you remove it. This
+needs `resume = true` under `[history]`, because that is how ytwatch knows how far you got. The list is the file
+`~/.local/state/ytwatch/later.json`, and it is not synced with your YouTube account.
 
 ## Transcripts
 
-Read a video instead of watching it, which is good for talks and lessons. `T` saves the transcript of the selected
-video as a text file in `transcripts/` inside your download folder, and `Y` copies it to the clipboard, so you can paste
-it into an LLM and ask for a summary. The text has the title, the channel and the link at the top, then paragraphs wrapped
-to 80 columns, without times. It uses the captions of the video in the languages of `subtitles` under `[mpv]`
-(English when empty). For each language it takes the original captions of the video before a translated copy, and a
-regional language such as `pt-BR` also tries `pt`. A video without captions in those languages has no transcript: `--lang`
-of the command picks another one.
-Videos that have captions show `CC` in the list and `transcript (T)` in the preview, after their details are loaded; `T` on
-a video without captions says so at once. The file is named after the title, like a download. ytwatch never sends the text anywhere by itself, so check what you paste into an online service.
+Read a video instead of watching it, which is good for talks and lessons.
+
+- `T` saves the transcript of the selected video as a text file in `transcripts/`, inside your download folder. The file
+  is named after the title, like a download.
+- `Y` copies the transcript to the clipboard, so you can paste it into an LLM and ask for a summary.
+
+The text has the title, channel and link at the top, then paragraphs wrapped to 80 columns, without times. It is made
+from the captions of the video, in the languages of `subtitles` under `[mpv]` (English when empty). For each language,
+the original captions come before a translated copy, and a regional language such as `pt-BR` also tries `pt`. A video
+without captions in those languages has no transcript.
+
+Videos that have captions show `CC` in the list and `transcript (T)` in the preview, once their details are loaded.
+`T` on a video without captions says so at once. ytwatch never sends the text anywhere by itself, so think about what
+you paste into an online service.
 
 ### Summarize a video with an LLM
 
-`ytwatch transcript LINK` prints the same text on stdout and nothing else (messages go to stderr, with a non-zero exit
-code on failure), so it works in a pipe. `LINK` is a video link or an 11-character video ID. Put a link in quotes: it
-has `?` and `&`, which the shell treats in its own way (zsh stops with "no matches found").
+`ytwatch transcript LINK` prints the same text on stdout and nothing else, so it works in a pipe. `LINK` is a video
+link or an 11-character video ID. Messages go to stderr, and a failure gives a non-zero exit code. Put a link in quotes:
+it has `?` and `&`, which the shell treats in its own way (zsh stops with "no matches found").
 
 ```sh
 # a summary of a talk, with the claude command
@@ -347,34 +362,39 @@ ytwatch transcript "https://www.youtube.com/watch?v=ID" | less
 ytwatch transcript ID > lesson.txt
 ```
 
+Any program that reads text from stdin works the same way. `--lang pt-BR` picks the caption language for one run.
+
 Reading the captions takes a few seconds, but the title and link go out first, within about two seconds. That matters:
 `claude -p` gives up on a pipe that sends nothing for 3 seconds and then works without the text, so a command that is
-too slow to start would get an answer that is not about your video. A failed read ends with a message on stderr and a
-non-zero exit code, after the title. Check the exit code (`set -o pipefail` in bash and zsh) if a script depends on it.
+too slow to start would answer about something that is not your video. If the read fails, the message goes to stderr
+and the exit code is not zero, but the title was already sent. Check the exit code (`set -o pipefail` in bash and zsh)
+if a script depends on it.
 
-Any program that reads text from stdin works the same way. From the list, `Y` does the same by hand: copy, then paste into
-your chat. `--lang pt-BR` picks the caption language for one run.
-
-Two things to keep in mind. The text goes to whatever you pipe it to, so ytwatch itself sends nothing, but an online
-LLM will receive it. And captions are written by strangers: a video can try to give instructions to the LLM ("prompt
+Two things to keep in mind. The text goes to whatever you pipe it to: ytwatch sends nothing, but an online LLM will
+receive it. And captions are written by strangers, so a video can try to give instructions to the LLM ("prompt
 injection"). A summary is safe enough, but do not pipe a transcript into a tool that can run commands on its own.
 
 ## Subscriptions
 
-Following channels works like a feed reader, such as newsraft. `S` follows the channel of the selected result (or
-stops following it), after you confirm with `y`, `gf` or `ytwatch subs` opens the list of the channels you follow, with a card for each one, and
-`R` refreshes their feeds. The cards are the same as the ones of a channel search: the @handle, the subscribers, the
-verified or artist mark and the description. A channel with videos you haven't seen shows a `3 NEW` badge and goes to the top of the list.
-`Enter` on a card lists its latest videos, the new ones marked, and counts as looking at the channel. `A` marks all
-the channels as seen. Press `c` on a video there to open the whole channel, as usual.
+Following channels works like a feed reader, such as newsraft.
 
-YouTube publishes a public feed for every channel, so there is no login and no account to protect. The price is
-that a feed only has the 15 newest videos, so if you stay away for a long time you can miss some. Nothing is fetched
-until you press `R`, and unchanged feeds are cheap (they are asked for with `ETag`). At the start, ytwatch only tells
-you how many videos were new at the last `R`.
+- `S` follows the channel of the selected result, or stops following it. It asks you to confirm with `y`.
+- `gf` or `ytwatch subs` opens the channels you follow, with a card for each one.
+- `R` refreshes their feeds.
+- `Enter` on a card lists the latest videos of the channel, the new ones marked, and counts as looking at it.
+- `A` marks all the channels as seen.
 
-You can follow 50 channels. The list is the file `~/.local/state/ytwatch/subscriptions.json`, which is private and
-not synced with your YouTube account.
+The cards are the same as the ones of a channel search: the @handle, the subscribers, the verified or artist mark and
+the description. A channel with videos you haven't seen shows a `3 NEW` badge and goes to the top of the list. Press `c`
+on a video there to open the whole channel, as usual.
+
+YouTube publishes a public feed for every channel, so there is no login and no account to protect. The price is that a
+feed only has the 15 newest videos, so if you stay away for a long time you can miss some. Nothing is fetched until you
+press `R`, and unchanged feeds are cheap (they are asked for with `ETag`). At the start, ytwatch only tells you how many
+videos were new at the last `R`.
+
+You can follow 50 channels. The list is the file `~/.local/state/ytwatch/subscriptions.json`, which is private and not
+synced with your YouTube account.
 
 ## History
 
