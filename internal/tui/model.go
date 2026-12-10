@@ -4257,6 +4257,11 @@ func (m *Model) renderFooter() string {
 	if len(m.playing) > 0 {
 		prefix = equalizer(m.spinnerFrame, 3) + " "
 		status = "Playing " + strconv.Itoa(len(m.playing))
+		if len(m.playing) == 1 {
+			for _, title := range m.playing {
+				status = "Playing" + noteMark + clean(title)
+			}
+		}
 	}
 
 	if len(m.downloading) > 0 && len(m.playing) == 0 && m.animations != animOff {
@@ -4296,26 +4301,107 @@ func (m *Model) renderFooter() string {
 		}
 	}
 
-	var tags []string
-	if summary := m.filters.Summary(); summary != "" {
-		tags = append(tags, truncate(strings.ReplaceAll(summary, ", ", " · "), max(10, m.width/3)))
+	// Without a message, the left side tells about the selected result, so the
+	// bar is never an empty line, and it is useful where the preview is hidden.
+	if status == "" && suffix == "" && !m.confirmQuit && m.confirm == nil && !m.selecting() {
+		if summary := m.selectionSummary(); summary != "" {
+			status, style = summary, metaStyle
+		}
 	}
 
-	if m.quality != "" && m.quality != quality.Best {
-		tags = append(tags, m.quality)
+	// The right side is the same on every screen: where you are in the list,
+	// then what changes the results or runs in the background. When the line is
+	// short, the segments with the biggest number go first.
+	type segment struct {
+		text     string
+		priority int
 	}
 
+	segments := []segment{{fmt.Sprintf("%d/%d", min(m.selected+1, len(m.items)), len(m.items)), 1}}
+	if m.refreshing > 0 {
+		segments = append([]segment{{"⟳ feeds", 2}}, segments...)
+	}
+	if text := m.newVideosText(); text != "" {
+		segments = append([]segment{{"● " + strings.SplitN(text, " ", 2)[0] + " new", 3}}, segments...)
+	}
+	if len(m.later) > 0 {
+		segments = append([]segment{{fmt.Sprintf("★ %d/%d", len(m.later), later.Limit), 5}}, segments...)
+	}
+	if !m.mouseOn {
+		segments = append([]segment{{"mouse off", 4}}, segments...)
+	}
 	if m.audioOnly {
-		tags = append(tags, "♪ audio")
+		segments = append([]segment{{"♪ audio", 3}}, segments...)
+	}
+	if m.quality != "" && m.quality != quality.Best {
+		segments = append([]segment{{m.quality, 4}}, segments...)
+	}
+	if summary := m.filters.Summary(); summary != "" {
+		segments = append([]segment{{truncate(strings.ReplaceAll(summary, ", ", " · "), max(10, m.width/3)), 3}}, segments...)
 	}
 
-	tags = append(tags, fmt.Sprintf("%d/%d", min(m.selected+1, len(m.items)), len(m.items)))
+	// The message keeps at least this much room.
+	const minMessage = 24
+	join := func() string {
+		parts := make([]string, len(segments))
+		for i, sg := range segments {
+			parts[i] = sg.text
+		}
 
-	right := footerStyle.Render(strings.Join(tags, " · "))
+		return strings.Join(parts, " · ")
+	}
+	for len(segments) > 1 && m.width-lipgloss.Width(join())-2-lipgloss.Width(prefix)-lipgloss.Width(suffix) < minMessage {
+		drop := 0
+		for i, sg := range segments {
+			if sg.priority >= segments[drop].priority {
+				drop = i
+			}
+		}
+		segments = slices.Delete(segments, drop, drop+1)
+	}
+
+	right := footerStyle.Render(join())
 	leftWidth := max(10, m.width-lipgloss.Width(right)-2-lipgloss.Width(prefix)-lipgloss.Width(suffix))
 	left := prefix + renderStatus(status, style, leftWidth) + suffix
 
 	return left + "  " + right
+}
+
+// selectionSummary is what the footer says about the selected result when
+// there is no message: its title, and after it what is known about it.
+func (m *Model) selectionSummary() string {
+	v, ok := m.selectedVideo()
+	if !ok {
+		return ""
+	}
+
+	var facts []string
+	switch {
+	case v.IsChannel():
+		facts = channelFacts(v)
+	case v.IsPlaylist():
+		facts = append([]string{channelText(v)}, playlistFacts(v)...)
+	default:
+		facts = []string{channelText(v)}
+		if text, ok := durationPart(v); ok {
+			facts = append(facts, text)
+		}
+		if v.IsCurrentlyLive() {
+			facts = append(facts, "streaming now")
+		} else if v.ViewCount > 0 {
+			facts = append(facts, v.ViewsText())
+		}
+		if age := v.AgeText(m.now()); age != "date n/a" {
+			facts = append(facts, age)
+		}
+	}
+
+	title := displayTitle(v)
+	if v.IsChannel() {
+		title = channelTitle(v)
+	}
+
+	return title + noteMark + strings.Join(facts, " · ")
 }
 
 // handleFilterKey edits the filter draft. The menu has one column per filter:
