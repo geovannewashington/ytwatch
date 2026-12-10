@@ -7,6 +7,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/geovannewashington/ytwatch/internal/config"
 	"github.com/geovannewashington/ytwatch/internal/media"
@@ -540,6 +541,24 @@ func TestLongCommentLinesDoNotMakeTheScreenTallerThanTheTerminal(t *testing.T) {
 		// A line that wraps adds rows, and the top of the screen scrolls away.
 		if lines := len(strings.Split(m.View(), "\n")); lines != m.height {
 			t.Errorf("share %d: the screen has %d lines, the terminal %d", share, lines, m.height)
+		}
+	}
+}
+
+func TestRelativeNumbersShowTheDistanceToTheSelectedRow(t *testing.T) {
+	cfg := config.Default()
+	cfg.UI.RelativeNumbers = true
+	m := New("")
+	m.SetConfig(cfg)
+	for _, id := range []string{"video000001", "video000002", "video000003"} {
+		m.items = append(m.items, media.Video{ID: id, Title: id, Detailed: true})
+	}
+	m.selected = 1
+
+	rows := strings.Split(ansi.Strip(m.renderResultRows(40, 20)), "\n")
+	for i, want := range []string{"1", "0", "1"} {
+		if got := strings.TrimSpace(rows[i*2])[:1]; got != want {
+			t.Errorf("row %d starts with %q, want %q:\n%s", i, got, want, strings.Join(rows, "\n"))
 		}
 	}
 }

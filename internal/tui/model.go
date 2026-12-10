@@ -3626,7 +3626,17 @@ func (m *Model) renderResultRows(width, height int) string {
 	top := min(max(0, m.top), len(m.items))
 	end := min(len(m.items), top+visible)
 
+	// With relative numbers each row has a column with its distance from the
+	// selected row. No visible row is farther than visible-1, so that sets the
+	// width, and it does not change while the list scrolls.
+	gutter := 0
+	if m.cfg.UI.RelativeNumbers {
+		gutter = len(strconv.Itoa(max(visible-1, 1))) + 1
+		width = max(width-gutter, 8)
+	}
+
 	for i := top; i < end; i++ {
+		firstLine := len(lines)
 		v := m.items[i]
 		selected := i == m.selected
 		cursor := "  "
@@ -3736,6 +3746,12 @@ func (m *Model) renderResultRows(width, height int) string {
 
 		if bar != "" {
 			lines[len(lines)-1] += " " + bar
+		}
+
+		if gutter > 0 {
+			distance := strconv.Itoa(max(i-m.selected, m.selected-i))
+			lines[firstLine] = metaStyle.Render(strings.Repeat(" ", gutter-1-len(distance))+distance+" ") + lines[firstLine]
+			lines[firstLine+1] = strings.Repeat(" ", gutter) + lines[firstLine+1]
 		}
 	}
 

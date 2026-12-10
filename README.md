@@ -433,6 +433,7 @@ resume = true                 # remember where you stopped in each video (needs 
 [ui]
 animations = "full"           # full, minimal (only progress) or off
 results_width = 53            # percent of the width of the results pane, 25 to 75 (← → resize it, = resets)
+relative_numbers = false      # show the distance to the selected result, so 5j reaches it
 fps = 60                      # most times a second the screen is drawn, 1 to 120 (--fps N for one run)
 
 # Open description links (3o) with a program. The command runs without a

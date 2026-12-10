@@ -129,6 +129,9 @@ type UI struct {
 	Animations   string
 	ResultsWidth int
 	FPS          int
+	// RelativeNumbers shows, left of each result, how many rows it is from the
+	// selected one, so that a count such as 5j reaches it.
+	RelativeNumbers bool
 }
 
 // Cache limits the thumbnail cache. Files older than MaxAgeDays are deleted
@@ -470,6 +473,9 @@ func (c *Config) set(section, key, raw string) error {
 		if c.UI.FPS, err = parseBoundedInt(raw, MaxFPS); err == nil && c.UI.FPS < MinFPS {
 			err = fmt.Errorf("%d is below %d", c.UI.FPS, MinFPS)
 		}
+
+	case "ui.relative_numbers":
+		c.UI.RelativeNumbers, err = strconv.ParseBool(raw)
 
 	case "preview.cache_max_age_days":
 		c.Cache.MaxAgeDays, err = parseBoundedInt(raw, 36500)

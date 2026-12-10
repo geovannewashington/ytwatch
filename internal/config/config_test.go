@@ -463,3 +463,16 @@ func TestFPSHasADefaultAndLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestRelativeNumbersAreOffByDefaultAndCheckedWhenSet(t *testing.T) {
+	if Default().UI.RelativeNumbers {
+		t.Error("relative numbers should be off by default")
+	}
+	cfg, err := Parse("[ui]\nrelative_numbers = true\n")
+	if err != nil || !cfg.UI.RelativeNumbers {
+		t.Fatalf("relative_numbers = %v, err = %v", cfg.UI.RelativeNumbers, err)
+	}
+	if _, err := Parse("[ui]\nrelative_numbers = \"yes\"\n"); err == nil {
+		t.Error("a string should be refused")
+	}
+}
