@@ -15,9 +15,9 @@ import (
 
 // formatNotes tell what each file type is good for, in the format menu.
 var formatNotes = map[string]string{
-	"mp4": "plays almost everywhere", "mkv": "any codec, no conversion", "webm": "open format, VP9 or AV1",
-	"m4a": "AAC, plays almost everywhere", "mp3": "converted, needs ffmpeg", "opus": "converted, needs ffmpeg",
-	"flac": "lossless, big, needs ffmpeg", "wav": "no compression, big, needs ffmpeg",
+	"mp4": "plays almost everywhere", "mkv": "keeps the original video, no conversion", "webm": "open format, small files",
+	"m4a": "plays almost everywhere", "mp3": "converted, needs ffmpeg", "opus": "converted, needs ffmpeg",
+	"flac": "no quality loss, big, needs ffmpeg", "wav": "no compression, big, needs ffmpeg",
 }
 
 // formats are the file types the menu offers: audio ones in audio-only mode.
@@ -88,7 +88,7 @@ func (m *Model) handleFormatKey(msg tea.KeyMsg) tea.Cmd {
 			m.videoFormat = chosen
 		}
 		m.formatSet[m.audioOnly] = true
-		m.status = "Download format " + chosen
+		m.status = "Downloading as " + chosen
 
 		return tea.Batch(m.startDownloads(m.pendingVideos), m.prefetchStreams())
 

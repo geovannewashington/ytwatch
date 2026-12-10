@@ -45,7 +45,7 @@ func TestVisualSelectionExtendsWithMovement(t *testing.T) {
 	if !m.inSelection(0) || !m.inSelection(1) || m.inSelection(2) {
 		t.Fatal("inSelection is wrong")
 	}
-	if status := m.renderFooter(); !strings.Contains(status, "VISUAL") || !strings.Contains(status, "2 selected") {
+	if status := m.renderFooter(); !strings.Contains(status, "Selecting") || !strings.Contains(status, "2 selected") {
 		t.Fatalf("footer = %q", status)
 	}
 	m.handleKey(tea.KeyMsg{Type: tea.KeyEsc})
@@ -73,7 +73,7 @@ func TestSelectedVideosSkipsWhatCannotBeQueued(t *testing.T) {
 	if got := strings.Join(ids, ","); got != "video0001,video0002,video0005,video0006" {
 		t.Fatalf("play queue = %s", got)
 	}
-	if skip.playlists != 1 || skip.live != 1 || skip.text() != "skipped 1 playlist, 1 live stream" {
+	if skip.playlists != 1 || skip.live != 1 || skip.text() != "1 playlist, 1 live stream left out" {
 		t.Fatalf("skipped = %+v %q", skip, skip.text())
 	}
 
@@ -91,7 +91,7 @@ func TestVisualEnterWithNothingPlayableSaysSo(t *testing.T) {
 	if cmd := m.playSelected(); cmd != nil {
 		t.Fatal("nothing should start")
 	}
-	if !strings.Contains(m.status, "Nothing to play") || !strings.Contains(m.status, "skipped 1 playlist") || m.visual {
+	if !strings.Contains(m.status, "Nothing to play") || !strings.Contains(m.status, "left out") || m.visual {
 		t.Fatalf("status = %q, visual = %v", m.status, m.visual)
 	}
 }
@@ -156,7 +156,7 @@ func TestSpaceMarksResultsWithGapsBetweenThem(t *testing.T) {
 	if got := []bool{m.inSelection(0), m.inSelection(1), m.inSelection(2), m.inSelection(3), m.inSelection(5)}; !reflect.DeepEqual(got, []bool{false, true, true, false, true}) {
 		t.Fatalf("selected rows = %v", got)
 	}
-	if status := m.renderFooter(); !strings.Contains(status, "VISUAL") || !strings.Contains(status, "3 selected") {
+	if status := m.renderFooter(); !strings.Contains(status, "Selecting") || !strings.Contains(status, "3 selected") {
 		t.Fatalf("footer = %q", status)
 	}
 

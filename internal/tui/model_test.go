@@ -143,7 +143,7 @@ func TestResultRowsKeepTheirWidthWithBadgesAndPlayback(t *testing.T) {
 			t.Fatalf("row %d width = %d, want at most %d: %q", i, got, width, row)
 		}
 	}
-	for _, label := range []string{"LIVE", "SHORT", "VOD"} {
+	for _, label := range []string{"LIVE", "SHORT", "REPLAY"} {
 		if !strings.Contains(strings.Join(rows, "\n"), label) {
 			t.Fatalf("missing %s badge in rows", label)
 		}
@@ -418,7 +418,7 @@ func TestLinkNumberOutOfRangeAndNoLinks(t *testing.T) {
 	m.handleKey(runeKey('j')) // the video without links
 	m.handleKey(runeKey('1'))
 	m.handleKey(runeKey('y'))
-	if !strings.Contains(m.status, "has none") {
+	if !strings.Contains(m.status, "no links") {
 		t.Fatalf("status = %q", m.status)
 	}
 	if len(*calls) != 0 {
@@ -1605,7 +1605,7 @@ func TestCOpensTheChannelOfTheSelectedVideo(t *testing.T) {
 	// A video that does not say its channel has none to open.
 	m2 := New("test")
 	m2.items = []media.Video{{ID: "video0002", Title: "Two"}}
-	if cmd := m2.handleKey(runeKey('c')); cmd != nil || m2.status != "No channel link for this video" || m2.channel != nil {
+	if cmd := m2.handleKey(runeKey('c')); cmd != nil || m2.status != "This video has no channel link" || m2.channel != nil {
 		t.Fatalf("cmd=%v status=%q", cmd != nil, m2.status)
 	}
 
@@ -1639,7 +1639,7 @@ func TestEnterAndBOpenAChannelRowAndPlayAndDownloadRefuseIt(t *testing.T) {
 	m.handleKey(runeKey('V'))
 	m.selected = 0
 	m.visualAnchor = 0
-	if videos, skip := m.selectedVideos(false); len(videos) != 0 || skip.channels != 1 || skip.text() != "skipped 1 channel" {
+	if videos, skip := m.selectedVideos(false); len(videos) != 0 || skip.channels != 1 || skip.text() != "1 channel left out" {
 		t.Errorf("a selection leaves channels out: %v %+v", videos, skip)
 	}
 	m.handleKey(tea.KeyMsg{Type: tea.KeyEnter})
@@ -1700,7 +1700,7 @@ func TestTabSwitchesTheChannelTabAndEscComesBack(t *testing.T) {
 		t.Fatalf("a playlist is not a channel: channel=%+v parents=%d title=%q", m.channel, len(m.parents), m.listTitle)
 	}
 	m.handleKey(shiftTabKey)
-	if m.status != "No channel open"+noteMark+"c opens the channel of a video" {
+	if m.status != "No channel is open"+noteMark+"press c on a video to open its channel" {
 		t.Errorf("Shift-Tab outside a channel: %q", m.status)
 	}
 	focus := m.focus
@@ -1790,7 +1790,7 @@ func TestCInsideTheOpenChannelDoesNotOpenItAgain(t *testing.T) {
 
 	// A row of the tab, by its link.
 	m.handleSearchEvent(youtube.Event{Kind: youtube.EventResult, Video: media.Video{ID: "inside0001", Title: "Inside", ChannelURL: "https://www.youtube.com/@x"}})
-	if cmd := m.handleKey(runeKey('c')); cmd != nil || len(m.parents) != 1 || !strings.HasPrefix(m.status, "Already in this channel") {
+	if cmd := m.handleKey(runeKey('c')); cmd != nil || len(m.parents) != 1 || !strings.HasPrefix(m.status, "You are already in this channel") {
 		t.Fatalf("c in the same channel: parents=%d status=%q", len(m.parents), m.status)
 	}
 
@@ -1842,7 +1842,7 @@ func TestTheChannelPageLimitsTheTabs(t *testing.T) {
 
 	// With one tab, Tab says so.
 	m.channel.tabs, m.channel.tab = []int{youtube.ChannelVideos}, youtube.ChannelVideos
-	if cmd := m.handleKey(tabKey); cmd != nil || m.status != "This channel has only Videos" {
+	if cmd := m.handleKey(tabKey); cmd != nil || m.status != "This channel has only the Videos tab" {
 		t.Errorf("one tab: %q", m.status)
 	}
 	m.cancel()
@@ -2385,7 +2385,7 @@ func TestSlashFiltersTheResultsAsYouTypeAndEscBringsThemBack(t *testing.T) {
 	}
 
 	typeText(m, "xx")
-	if len(m.items) != 0 || !strings.Contains(m.renderResultLines(60, 10), "No result matches what you typed") {
+	if len(m.items) != 0 || !strings.Contains(m.renderResultLines(60, 10), "Nothing matches what you typed") {
 		t.Errorf("nothing matches: %d items", len(m.items))
 	}
 	m.Update(tea.KeyMsg{Type: tea.KeyBackspace})
@@ -2759,7 +2759,7 @@ func TestGHOpensTheHistoryWithHowFarEachWasWatchedAndEscComesBack(t *testing.T) 
 	}
 	off := New("test")
 	off.handleKey(runeKey('g'))
-	if cmd := off.handleKey(runeKey('h')); cmd != nil || !strings.HasPrefix(off.status, "Watch history is off") {
+	if cmd := off.handleKey(runeKey('h')); cmd != nil || !strings.HasPrefix(off.status, "History is off") {
 		t.Errorf("status = %q", off.status)
 	}
 }
@@ -2993,7 +2993,7 @@ func TestDownloadsPauseAndResume(t *testing.T) {
 	m.queuePath = filepath.Join(t.TempDir(), "downloads")
 	m.items = []media.Video{{ID: "video0001", Title: "VOD"}}
 
-	if cmd := m.toggleDownloads(); cmd != nil || !strings.Contains(m.status, "No unfinished") {
+	if cmd := m.toggleDownloads(); cmd != nil || !strings.Contains(m.status, "No paused") {
 		t.Fatalf("nothing to resume: %q", m.status)
 	}
 

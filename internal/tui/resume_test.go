@@ -192,7 +192,7 @@ func TestEnterResumesAndSStartsOver(t *testing.T) {
 		strings.Contains(args, "--no-resume-playback") {
 		t.Errorf("Enter must save and resume:\n%s", args)
 	}
-	if !strings.HasPrefix(m.status, "Resuming at 36:00") {
+	if !strings.HasPrefix(m.status, "Continuing at 36:00") {
 		t.Errorf("status = %q", m.status)
 	}
 
@@ -204,7 +204,7 @@ func TestEnterResumesAndSStartsOver(t *testing.T) {
 	if !strings.Contains(args, "--no-resume-playback\n") || !strings.Contains(args, "--save-position-on-quit\n") {
 		t.Errorf("s must start over and still save the new position:\n%s", args)
 	}
-	if strings.HasPrefix(m.status, "Resuming") {
+	if strings.HasPrefix(m.status, "Continuing") {
 		t.Errorf("status = %q", m.status)
 	}
 }

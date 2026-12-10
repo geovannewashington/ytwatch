@@ -115,7 +115,7 @@ func TestRReadsTheFeedsAndGFListsTheChannelsWithTheirNewVideos(t *testing.T) {
 		t.Errorf("status = %q", m.status)
 	}
 	run(m, cmd)
-	if !strings.Contains(m.status, "2 videos new in 1 channel") {
+	if !strings.Contains(m.status, "2 new videos in 1 channel") {
 		t.Errorf("status = %q", m.status)
 	}
 
@@ -189,7 +189,7 @@ func TestAMarksEveryChannelAsSeenAndTheLimitIsKept(t *testing.T) {
 	}
 
 	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'S'}})
-	if m.confirm != nil || len(m.follows) != subs.Limit || !strings.Contains(m.status, "full") {
+	if m.confirm != nil || len(m.follows) != subs.Limit || !strings.Contains(m.status, "as many channels as allowed") {
 		t.Errorf("follows = %d, status %q", len(m.follows), m.status)
 	}
 
@@ -225,7 +225,7 @@ func TestWithoutAFileTheSubscriptionKeysSayTheyAreNotAvailable(t *testing.T) {
 	m.items = []media.Video{{ID: "video000001", Title: "x", ChannelID: testChannel}}
 	for _, key := range []rune{'S', 'R'} {
 		m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{key}})
-		if !strings.Contains(m.status, "not available") {
+		if !strings.Contains(m.status, "are off") {
 			t.Errorf("%c: status = %q", key, m.status)
 		}
 	}

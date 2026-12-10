@@ -146,7 +146,7 @@ func (m *Model) openComments() tea.Cmd {
 		m.status = "No result selected"
 		return nil
 	case v.IsPlaylist() || v.IsChannel() || !v.HasVideoID():
-		m.status = "Comments are for videos" + noteMark + "Enter on a playlist or a channel opens it"
+		m.status = "Only videos have comments" + noteMark + "Enter opens a playlist or a channel"
 		return nil
 	case m.width < minWidth:
 		return nil
@@ -599,7 +599,7 @@ func (m *Model) renderComments(width, height int) string {
 		}
 		lines = append(lines, c.visibleLines(rows, width, room)...)
 		if c.more { // known only after the draw
-			lines[1] = metaStyle.Render(truncate(strings.Join(append(info, "j reads on"), " · "), width))
+			lines[1] = metaStyle.Render(truncate(strings.Join(append(info, "j loads more"), " · "), width))
 		}
 	}
 
@@ -616,7 +616,7 @@ func (m *Model) renderComments(width, height int) string {
 		lines = append(lines, "")
 	}
 
-	hint := "j/k move · / find · Enter fold · e/E all · h/l panel · Esc close"
+	hint := "j/k move · Enter replies · e/E all replies · / find · Esc close"
 	switch {
 	case c.finding:
 		hint = "/" + c.find + "▏ · Enter keep · Esc clear"

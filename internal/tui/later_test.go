@@ -121,7 +121,7 @@ func TestWithoutAFileTheKeysSayWatchLaterIsNotAvailable(t *testing.T) {
 	m.searchMode = false
 	m.items = []media.Video{{ID: "video000001", Title: "x"}}
 	typeKey(m, "w")
-	if !strings.Contains(m.status, "not available") || len(m.later) != 0 {
+	if !strings.Contains(m.status, "is off") || len(m.later) != 0 {
 		t.Errorf("status = %q", m.status)
 	}
 }

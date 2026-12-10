@@ -156,7 +156,7 @@ func (m *Model) showList(title string, videos []media.Video) tea.Cmd {
 	m.channel = nil
 	m.listTitle = title
 
-	return m.startStream("Opening...", func(_ context.Context, emit func(youtube.Event)) {
+	return m.startStream("Opening "+title+"...", func(_ context.Context, emit func(youtube.Event)) {
 		for i, v := range videos {
 			emit(youtube.Event{Kind: youtube.EventResult, Video: v, Count: i + 1, Rank: i * 10})
 		}
@@ -169,11 +169,11 @@ func (m *Model) showList(title string, videos []media.Video) tea.Cmd {
 // screen.
 func (m *Model) openSubs() tea.Cmd {
 	if m.followsPath == "" {
-		m.status = "Subscriptions are not available" + noteMark + "ytwatch has no folder for them"
+		m.status = "Subscriptions are off" + noteMark + "ytwatch has no folder to save them in"
 		return nil
 	}
 	if len(m.follows) == 0 {
-		m.status = "No subscriptions yet" + noteMark + "S on a video or a channel follows it"
+		m.status = "You follow no channels yet" + noteMark + "press S on a video to follow its channel"
 		return nil
 	}
 
@@ -191,7 +191,7 @@ func (m *Model) openFeed(card media.Video) tea.Cmd {
 	s := &m.follows[at]
 	videos := feedVideos(*s)
 	if len(videos) == 0 {
-		m.status = "No videos in the feed" + noteMark + "R refreshes the feeds"
+		m.status = "No videos known for this channel yet" + noteMark + "R refreshes the feeds"
 		return nil
 	}
 
@@ -216,7 +216,7 @@ func (m *Model) openFeed(card media.Video) tea.Cmd {
 // following it when it is followed.
 func (m *Model) toggleSubscribe() tea.Cmd {
 	if m.followsPath == "" {
-		m.status = "Subscriptions are not available" + noteMark + "ytwatch has no folder for them"
+		m.status = "Subscriptions are off" + noteMark + "ytwatch has no folder to save them in"
 		return nil
 	}
 
@@ -234,7 +234,7 @@ func (m *Model) toggleSubscribe() tea.Cmd {
 		id, name = m.channel.id, m.channel.name
 	}
 	if !subs.ValidChannelID(id) {
-		m.status = "The channel is not known yet" + noteMark + "wait for the details of the result"
+		m.status = "This channel is not known yet" + noteMark + "wait a moment and try again"
 		return nil
 	}
 
@@ -249,7 +249,7 @@ func (m *Model) toggleSubscribe() tea.Cmd {
 		return nil
 	}
 	if len(m.follows) >= subs.Limit {
-		m.status = "Subscriptions are full" + noteMark + fmt.Sprintf("%d channels at most, S on a card unsubscribes", subs.Limit)
+		m.status = "You follow as many channels as allowed" + noteMark + fmt.Sprintf("%d at most, S in the list (gf) unfollows one", subs.Limit)
 		return nil
 	}
 
@@ -272,7 +272,7 @@ func (m *Model) follow(sub subs.Sub, shown string) tea.Cmd {
 	var added bool
 	m.follows, added = subs.Add(m.follows, sub)
 	if !added {
-		m.status = "Subscriptions are full" + noteMark + fmt.Sprintf("%d channels at most", subs.Limit)
+		m.status = "You follow as many channels as allowed" + noteMark + fmt.Sprintf("%d at most", subs.Limit)
 		return nil
 	}
 	if m.saveSubs() {
@@ -286,7 +286,7 @@ func (m *Model) follow(sub subs.Sub, shown string) tea.Cmd {
 func (m *Model) unfollow(id, shown string) tea.Cmd {
 	m.follows = subs.Remove(m.follows, id)
 	if m.saveSubs() {
-		m.status = "Unfollowed " + shown + noteMark + fmt.Sprintf("%d of %d left", len(m.follows), subs.Limit)
+		m.status = "Unfollowed " + shown + noteMark + fmt.Sprintf("%d of %d followed", len(m.follows), subs.Limit)
 	}
 	if m.viewingSubs() {
 		m.rebuildSubCards()
@@ -351,11 +351,11 @@ func (m *Model) refreshFeeds(ids []string, quiet bool) tea.Cmd {
 // refreshSubs is R: it refreshes the feed of every channel.
 func (m *Model) refreshSubs() tea.Cmd {
 	if m.followsPath == "" {
-		m.status = "Subscriptions are not available" + noteMark + "ytwatch has no folder for them"
+		m.status = "Subscriptions are off" + noteMark + "ytwatch has no folder to save them in"
 		return nil
 	}
 	if len(m.follows) == 0 {
-		m.status = "No subscriptions yet" + noteMark + "S on a video or a channel follows it"
+		m.status = "You follow no channels yet" + noteMark + "press S on a video to follow its channel"
 		return nil
 	}
 	if m.refreshing > 0 {
@@ -408,7 +408,7 @@ func (m *Model) applyFeeds(msg feedRefreshMsg) {
 	case failed == len(msg.results) && failed > 0:
 		m.status = "Could not refresh the feeds" + noteMark + clean(firstErr.Error())
 	case failed > 0:
-		m.status = fmt.Sprintf("%s, %d failed", m.feedsSummary(after, before, channels), failed) + noteMark + clean(firstErr.Error())
+		m.status = fmt.Sprintf("%d failed", failed) + noteMark + clean(firstErr.Error())
 	default:
 		m.status = m.feedsSummary(after, before, channels)
 	}
@@ -418,12 +418,12 @@ func (m *Model) applyFeeds(msg feedRefreshMsg) {
 func (m *Model) feedsSummary(now, before, channels int) string {
 	switch {
 	case now == 0:
-		return "Feeds refreshed, nothing new"
+		return "Feeds refreshed" + noteMark + "nothing new"
 	case now > before:
-		return fmt.Sprintf("Feeds refreshed, %s new in %s", plural(now-before, "video"), plural(channels, "channel"))
+		return fmt.Sprintf("Feeds refreshed"+noteMark+"%s in %s", plural(now-before, "new video"), plural(channels, "channel"))
 	}
 
-	return "Feeds refreshed, " + m.newVideosText()
+	return "Feeds refreshed" + noteMark + m.newVideosText()
 }
 
 // rebuildSubCards redraws the list of channels in place, keeping the selected
@@ -448,7 +448,7 @@ func (m *Model) rebuildSubCards() {
 // markAllSeen is A in the list of channels: no video is new any more.
 func (m *Model) markAllSeen() {
 	if !m.viewingSubs() {
-		m.status = "A marks every channel as seen" + noteMark + "gf opens the list of channels"
+		m.status = "A works in the list of followed channels" + noteMark + "gf opens it"
 		return
 	}
 
@@ -456,7 +456,7 @@ func (m *Model) markAllSeen() {
 		m.follows[i].MarkSeen()
 	}
 	if m.saveSubs() {
-		m.status = "All channels marked as seen"
+		m.status = "All channels marked as seen" + noteMark + "their NEW marks are gone"
 	}
 	m.rebuildSubCards()
 }
@@ -488,7 +488,7 @@ func (m *Model) rememberChannelPage(id string, msg channelDescMsg) {
 // every channel result has: when its newest video came out.
 func feedFacts(v media.Video, now time.Time) []string {
 	if v.FeedLast <= 0 {
-		return []string{"feed not loaded yet, R refreshes it"}
+		return []string{"no videos loaded yet · R refreshes"}
 	}
 
 	age := media.Video{Timestamp: float64(v.FeedLast)}.AgeText(now)

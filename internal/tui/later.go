@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"context"
 	"fmt"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -9,7 +8,6 @@ import (
 	"github.com/geovannewashington/ytwatch/internal/later"
 	"github.com/geovannewashington/ytwatch/internal/media"
 	"github.com/geovannewashington/ytwatch/internal/resume"
-	"github.com/geovannewashington/ytwatch/internal/youtube"
 )
 
 // Watch later is a short list of videos that were picked to watch some other
@@ -67,7 +65,7 @@ func (m *Model) isLater(id string) bool { return later.Has(m.later, id) }
 // saved already.
 func (m *Model) toggleLater() {
 	if m.laterPath == "" {
-		m.status = "Watch later is not available" + noteMark + "ytwatch has no folder for it"
+		m.status = "Watch later is off" + noteMark + "ytwatch has no folder to save it in"
 		return
 	}
 
@@ -142,7 +140,7 @@ func (m *Model) laterVideos() []media.Video {
 // openLater lists the saved videos. Esc returns to what was on screen.
 func (m *Model) openLater() tea.Cmd {
 	if m.laterPath == "" {
-		m.status = "Watch later is not available" + noteMark + "ytwatch has no folder for it"
+		m.status = "Watch later is off" + noteMark + "ytwatch has no folder to save it in"
 		return nil
 	}
 
@@ -152,16 +150,5 @@ func (m *Model) openLater() tea.Cmd {
 		return nil
 	}
 
-	m.clearNarrow()
-	m.pushResults()
-	m.channel = nil
-	m.listTitle = laterTitle
-
-	return m.startStream("Opening...", func(_ context.Context, emit func(youtube.Event)) {
-		for i, v := range videos {
-			emit(youtube.Event{Kind: youtube.EventResult, Video: v, Count: i + 1, Rank: i * 10})
-		}
-		emit(youtube.Event{Kind: youtube.EventSearchDone, Count: len(videos)})
-		emit(youtube.Event{Kind: youtube.EventDetailsEnd, Count: len(videos)})
-	})
+	return m.showList(laterTitle, videos)
 }

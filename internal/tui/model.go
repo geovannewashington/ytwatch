@@ -445,7 +445,7 @@ func (m *Model) SetKitty(k *preview.Kitty, detected bool) {
 func (m *Model) Init() tea.Cmd {
 	var cmds []tea.Cmd
 	if n := len(m.unfinished); n > 0 {
-		m.status = fmt.Sprintf("%d unfinished downloads%sD, then p to resume", n, noteMark)
+		m.status = fmt.Sprintf("%s paused%spress D, then p to resume", plural(n, "download"), noteMark)
 	} else if text := m.newVideosText(); text != "" {
 		m.status = text + noteMark + "gf opens the subscriptions"
 	}
@@ -984,12 +984,12 @@ func (m *Model) startChannelTab() tea.Cmd {
 // channel has.
 func (m *Model) switchChannelTab(step int) tea.Cmd {
 	if m.channel == nil {
-		m.status = "No channel open" + noteMark + "c opens the channel of a video"
+		m.status = "No channel is open" + noteMark + "press c on a video to open its channel"
 		return nil
 	}
 	tabs := m.channel.available()
 	if len(tabs) == 1 && tabs[0] == m.channel.tab {
-		m.status = "This channel has only " + youtube.ChannelTabs[m.channel.tab]
+		m.status = "This channel has only the " + youtube.ChannelTabs[m.channel.tab] + " tab"
 		return nil
 	}
 	n := len(tabs)
@@ -1029,12 +1029,12 @@ func (m *Model) openSelectedChannel() tea.Cmd {
 
 	url := v.ChannelPage()
 	if url == "" {
-		m.status = "No channel link for this video"
+		m.status = "This video has no channel link"
 		return nil
 	}
 
 	if m.channel != nil && m.channel.owns(v) {
-		m.status = "Already in this channel" + noteMark + "Tab changes tabs"
+		m.status = "You are already in this channel" + noteMark + "Tab switches tabs"
 		return nil
 	}
 
@@ -1410,7 +1410,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			msg.opts.WebSafari = true
 
 			if cmd := m.startPlayerWith(msg.videos, msg.opts); cmd != nil {
-				m.status = "Retrying with another client" + noteMark + "HTTP 403"
+				m.status = "YouTube refused the video" + noteMark + "trying another way"
 				return m, cmd
 			}
 		}
@@ -1418,7 +1418,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if len(m.playing) == 0 {
 			m.status = "Playback ended"
 		} else {
-			m.status = fmt.Sprintf("Playing %d", len(m.playing))
+			m.status = "Playing " + plural(len(m.playing), "video")
 		}
 
 		if errors.Is(msg.err, player.ErrCancelled) {
@@ -1445,14 +1445,14 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// Paused: the entry stays in the queue, and yt-dlp resumes the
 			// partial file when D starts it again.
 			if m.ctx.Err() == nil {
-				m.status = "Download paused" + noteMark + "D, then p to resume"
+				m.status = "Download paused" + noteMark + "press D, then p to resume"
 			}
 		case msg.err != nil:
 			// It stays in the queue: the files are kept, and p tries again.
 			m.status = "Download failed" + noteMark + clean(msg.err.Error())
 		default:
 			m.forget(msg.id)
-			m.status = "Saved" + noteMark + msg.path
+			m.status = "Download saved" + noteMark + msg.path
 		}
 		return m, nil
 
@@ -1673,7 +1673,7 @@ func (m *Model) handleSearchEvent(event youtube.Event) []tea.Cmd {
 			!m.chatOpened[event.Video.ID] {
 			if err := player.OpenYouTubeChat(event.Video, m.cfg); err == nil {
 				m.chatOpened[event.Video.ID] = true
-				m.status = "Live" + noteMark + "chat opened"
+				m.status = "Live" + noteMark + "chat opened in the browser"
 			}
 		}
 
@@ -1834,7 +1834,7 @@ func (m *Model) handleSearchEdit(msg tea.KeyMsg) tea.Cmd {
 	case "enter":
 		query := strings.TrimSpace(m.searchInput)
 		if query == "" {
-			m.status = "Nothing to search"
+			m.status = "Type something to search for"
 			return nil
 		}
 
@@ -2076,7 +2076,7 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 		if m.width >= wideWidth {
 			m.focus = previewPane
 		} else {
-			m.status = "Terminal too narrow for the preview"
+			m.status = "The terminal is too narrow for the preview" + noteMark + "make it wider"
 		}
 
 		return nil
@@ -2246,11 +2246,11 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 		m.mouseOn = !m.mouseOn
 		m.drag = dragState{}
 		if m.mouseOn {
-			m.status = "Mouse on" + noteMark + "m gives it back to the terminal"
+			m.status = "Mouse on" + noteMark + "press m to turn it off and copy text"
 			return tea.EnableMouseCellMotion
 		}
 
-		m.status = "Mouse off" + noteMark + "select text with it, m turns it on"
+		m.status = "Mouse off" + noteMark + "you can select and copy text now, m turns it on"
 
 		return tea.DisableMouse
 
@@ -2258,14 +2258,14 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 		next := theme.Next(m.themeName)
 		ApplyTheme(next)
 		m.themeName = next.Name
-		m.status = "Theme " + next.Name + noteMark + "not saved, see [theme] in the README"
+		m.status = "Theme " + next.Name + noteMark + "only for now, set it under [theme] in the config file"
 
 		return nil
 
 	case "a":
 		m.audioOnly = !m.audioOnly
 		if m.audioOnly {
-			m.status = "Audio only on" + noteMark + "applies to play and download"
+			m.status = "Audio only on" + noteMark + "for playing and downloading"
 		} else {
 			m.status = "Audio only off"
 		}
@@ -2278,7 +2278,7 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 		case ok && v.IsChannel():
 			return m.openSelectedChannel()
 		case !ok || !v.IsPlaylist():
-			m.status = "B browses a playlist or a channel"
+			m.status = "B opens a playlist or a channel" + noteMark + "select one first"
 			return nil
 		}
 
@@ -2343,7 +2343,7 @@ func (m *Model) linkTarget(hasCount bool, n int) (url string, ok bool) {
 	case n <= len(urls):
 		return urls[n-1], true
 	case len(urls) == 0:
-		m.status = fmt.Sprintf("No link %d"+noteMark+"the description has none", n)
+		m.status = fmt.Sprintf("No link %d"+noteMark+"the description has no links", n)
 	default:
 		m.status = fmt.Sprintf("No link %d"+noteMark+"the description has %s", n, plural(len(urls), "link"))
 	}
@@ -2362,7 +2362,7 @@ func (m *Model) openLink(hasCount bool, n int) tea.Cmd {
 	if hasCount {
 		if argv, name, matched := links.Command(url, m.cfg.Links); matched {
 			if err := m.runCommand(argv); err != nil {
-				m.status = fmt.Sprintf("Link %d"+noteMark+"%v", n, err)
+				m.status = fmt.Sprintf("Could not open link %d"+noteMark+"%v", n, err)
 				return nil
 			}
 
@@ -2816,7 +2816,7 @@ func (m *Model) resizePanes(step int) tea.Cmd {
 	}
 
 	m.leftShare = min(max(m.paneShare()+step, config.MinResultsWidth), config.MaxResultsWidth)
-	m.status = fmt.Sprintf("Results pane at %d%%", m.leftShare) + noteMark + "= resets" + noteMark + "not saved, see results_width in [ui] in the README"
+	m.status = fmt.Sprintf("List is %d%% wide", m.leftShare) + noteMark + "= resets" + noteMark + "only for now, set results_width under [ui] in the config file"
 
 	return m.redrawPanes()
 }
@@ -2833,7 +2833,7 @@ func (m *Model) setShare(share int) tea.Cmd {
 	}
 
 	m.leftShare = share
-	m.status = fmt.Sprintf("Results pane at %d%%", m.leftShare) + noteMark + "= resets" + noteMark + "not saved, see results_width in [ui] in the README"
+	m.status = fmt.Sprintf("List is %d%% wide", m.leftShare) + noteMark + "= resets" + noteMark + "only for now, set results_width under [ui] in the config file"
 
 	return m.redrawPanes()
 }
@@ -2845,7 +2845,7 @@ func (m *Model) resetPanes() tea.Cmd {
 	}
 
 	m.leftShare = m.cfg.UI.ResultsWidth
-	m.status = fmt.Sprintf("Results pane back to %d%%", m.paneShare())
+	m.status = fmt.Sprintf("List is back to %d%% wide", m.paneShare())
 
 	return m.redrawPanes()
 }
@@ -3119,7 +3119,7 @@ func (m *Model) showSelectedThumbnail() {
 	}
 
 	if !m.overlay.Show(path, m.margin+leftWidth+2, y, rightWidth, thumbRows) {
-		m.status = "No thumbnails" + noteMark + "run ytwatch doctor"
+		m.status = "Thumbnails are off" + noteMark + "run ytwatch doctor to see why"
 	}
 }
 
@@ -3229,10 +3229,10 @@ func (m *Model) playQueue() tea.Cmd {
 // chatStatus is the status line after the chat of v opened.
 func chatStatus(v media.Video) string {
 	if v.IsCurrentlyLive() {
-		return "Live" + noteMark + "chat opened"
+		return "Live" + noteMark + "chat opened in the browser"
 	}
 
-	return "Playing" + noteMark + "chat replay opened"
+	return "Playing" + noteMark + "chat replay opened in the browser"
 }
 
 // startPlayer opens videos in one mpv. A single live stream also opens its
@@ -3262,7 +3262,7 @@ func (m *Model) startPlayerWith(videos []media.Video, opts player.Options) tea.C
 	}
 
 	if len(videos) > 1 {
-		m.status = fmt.Sprintf("Playing %d results"+noteMark+"< and > skip", len(videos))
+		m.status = fmt.Sprintf("Playing %d videos"+noteMark+"< and > in the player skip", len(videos))
 	} else {
 		v := videos[0]
 		m.status = "Playing" + noteMark + displayTitle(v)
@@ -3273,7 +3273,7 @@ func (m *Model) startPlayerWith(videos []media.Video, opts player.Options) tea.C
 		if v.IsCurrentlyLive() {
 			if err := player.OpenYouTubeChat(v, m.cfg); err == nil {
 				m.chatOpened[v.ID] = true
-				m.status = "Live" + noteMark + "chat opened"
+				m.status = "Live" + noteMark + "chat opened in the browser"
 			} else {
 				m.status = "Live" + noteMark + clean(err.Error())
 			}
@@ -3315,17 +3315,17 @@ func (m *Model) downloadSelected() tea.Cmd {
 		}
 
 		if v.IsPlaylist() {
-			m.status = "Playlists can't be downloaded" + noteMark + "B to browse, V to select"
+			m.status = "Playlists can't be downloaded" + noteMark + "press B to open it, then download its videos"
 			return nil
 		}
 
 		if v.IsChannel() {
-			m.status = "Channels can't be downloaded" + noteMark + "Enter to browse it"
+			m.status = "Channels can't be downloaded" + noteMark + "press Enter to open it, then pick videos"
 			return nil
 		}
 
 		if v.IsCurrentlyLive() || v.IsUpcoming() {
-			m.status = "Live and upcoming streams can't be downloaded"
+			m.status = "Live and upcoming streams can't be downloaded yet"
 			return nil
 		}
 
@@ -3437,7 +3437,7 @@ func (m *Model) toggleDownloads() tea.Cmd {
 		return cmd
 	}
 
-	m.status = "No unfinished downloads"
+	m.status = "No paused downloads"
 
 	return nil
 }
@@ -3524,11 +3524,11 @@ func (m *Model) layout() string {
 func (m *Model) keyHints() string {
 	switch {
 	case m.searchMode && m.query == "" && len(m.items) == 0:
-		return "Enter search · Up/Down past searches · Esc, then ? for help"
+		return "Enter search · Up/Down earlier searches · Esc, then ? for help"
 	case m.searchMode && m.narrowTyping:
 		return "Enter keep matches · Esc clear · Up/Down move · Ctrl+U clear text"
 	case m.searchMode:
-		return "Enter search · Esc cancel · Up/Down past searches · Ctrl+U clear"
+		return "Enter search · Esc cancel · Up/Down earlier searches · Ctrl+U clear"
 	case m.visual:
 		return "j/k extend · Space mark · Enter play · d download · w later · Esc cancel"
 	case len(m.marked) > 0:
@@ -3979,7 +3979,7 @@ func (m *Model) renderEmptyList(width, height int) []string {
 	message, mood := "Press i to search", moodIdle
 	switch {
 	case m.narrowBase != nil:
-		message = "No result matches what you typed"
+		message = "Nothing matches what you typed" + " · Esc shows all"
 	case m.searchMode:
 		message = "Type your search and press Enter"
 	case m.searchError != "":
@@ -3988,8 +3988,10 @@ func (m *Model) renderEmptyList(width, height int) []string {
 		message, mood = "Opening the "+strings.ToLower(youtube.ChannelTabs[m.channel.tab])+" tab...", moodSearching
 	case m.searching && m.channel != nil:
 		message, mood = "Opening the channel...", moodSearching
+	case m.searching && len(m.parents) > 0 && m.listTitle != "":
+		message, mood = "Opening "+m.listTitle+"...", moodSearching
 	case m.searching && len(m.parents) > 0:
-		message, mood = "Opening the playlist...", moodSearching
+		message, mood = "Opening the list...", moodSearching
 	case m.searching:
 		message, mood = "Searching...", moodSearching
 	case m.searchDone:
@@ -4035,7 +4037,7 @@ func (m *Model) streamSection(v media.Video, width int) ([]string, lipgloss.Styl
 
 		hint := "Enter plays"
 		if m.cfg.Chat.Enabled {
-			hint += " and opens the chat"
+			hint += " and opens the chat in the browser"
 		}
 
 		return []string{head, hint}, liveBadgeStyle
@@ -4043,11 +4045,11 @@ func (m *Model) streamSection(v media.Video, width int) ([]string, lipgloss.Styl
 	case media.KindUpcoming:
 		return []string{
 			"⏳ UPCOMING · " + v.StartText(time.Now()),
-			"Not live yet · plays once it starts",
+			"Not live yet · Enter plays it once it starts",
 		}, upcomingBadgeStyle
 
 	case media.KindPastLive:
-		return []string{"📼 LIVE VOD", "Recording of a past live stream"}, pastLiveBadgeStyle
+		return []string{"📼 LIVE REPLAY", "Recording of a past live stream"}, pastLiveBadgeStyle
 
 	case media.KindPlaylist:
 		lines := []string{playlistMarkOf(v) + " " + playlistLabelOf(v)}
@@ -4059,7 +4061,7 @@ func (m *Model) streamSection(v media.Video, width int) ([]string, lipgloss.Styl
 			lines = append(lines, "Loading videos...")
 		}
 
-		return append(lines, "Enter plays all · B browses"), playlistBadgeStyle
+		return append(lines, "Enter plays them all · B opens the list"), playlistBadgeStyle
 	}
 
 	return nil, metaStyle
@@ -4256,7 +4258,7 @@ func (m *Model) renderFooter() string {
 	prefix := ""
 	if len(m.playing) > 0 {
 		prefix = equalizer(m.spinnerFrame, 3) + " "
-		status = "Playing " + strconv.Itoa(len(m.playing))
+		status = "Playing " + plural(len(m.playing), "video")
 		if len(m.playing) == 1 {
 			for _, title := range m.playing {
 				status = "Playing" + noteMark + clean(title)
@@ -4319,13 +4321,13 @@ func (m *Model) renderFooter() string {
 
 	segments := []segment{{fmt.Sprintf("%d/%d", min(m.selected+1, len(m.items)), len(m.items)), 1}}
 	if m.refreshing > 0 {
-		segments = append([]segment{{"⟳ feeds", 2}}, segments...)
+		segments = append([]segment{{"⟳ refreshing", 2}}, segments...)
 	}
 	if text := m.newVideosText(); text != "" {
 		segments = append([]segment{{"● " + strings.SplitN(text, " ", 2)[0] + " new", 3}}, segments...)
 	}
 	if len(m.later) > 0 {
-		segments = append([]segment{{fmt.Sprintf("★ %d/%d", len(m.later), later.Limit), 5}}, segments...)
+		segments = append([]segment{{fmt.Sprintf("★ %d/%d saved", len(m.later), later.Limit), 5}}, segments...)
 	}
 	if !m.mouseOn {
 		segments = append([]segment{{"mouse off", 4}}, segments...)
@@ -4426,7 +4428,7 @@ func (m *Model) handleFilterKey(msg tea.KeyMsg) tea.Cmd {
 		m.showFilters = false
 		m.filters = m.filterDraft
 		if m.query == "" {
-			m.status = "Filters set"
+			m.status = "Filters set" + noteMark + "they apply to your next search"
 			return nil
 		}
 
@@ -4454,7 +4456,7 @@ func (m *Model) handleQualityKey(msg tea.KeyMsg) {
 	case "enter":
 		m.showQuality = false
 		m.quality = quality.Levels[m.qualityDraft]
-		m.status = "Quality " + m.quality + noteMark + "not saved, see [general] in the README"
+		m.status = "Quality " + m.quality + noteMark + "only for now, set it under [general] in the config file"
 		m.showSelectedThumbnail()
 
 	case "esc", "q", "Q":
@@ -4741,7 +4743,7 @@ func feedBadge(v media.Video) (string, lipgloss.Style) {
 	case media.KindUpcoming:
 		return "⏳ UPCOMING", upcomingBadgeStyle
 	case media.KindPastLive:
-		return "📼 LIVE VOD", pastLiveBadgeStyle
+		return "📼 LIVE REPLAY", pastLiveBadgeStyle
 	case media.KindShort:
 		return "⚡ SHORT", shortBadgeStyle
 	case media.KindPlaylist:

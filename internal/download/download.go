@@ -179,7 +179,7 @@ type Options struct {
 // yt-dlp ends, and stops it when ctx is cancelled.
 func Run(ctx context.Context, v media.Video, cfg config.Config, opts Options) (string, error) {
 	if v.IsPlaylist() {
-		return "", errors.New("playlists cannot be downloaded yet")
+		return "", errors.New("playlists cannot be downloaded: open it and download its videos")
 	}
 
 	if v.IsCurrentlyLive() || v.IsUpcoming() {

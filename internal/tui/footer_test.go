@@ -54,7 +54,7 @@ func TestTheFooterShowsWhatRunsAndWhatChangesTheResultsAndDropsTheLeastImportant
 	m.refreshing = 1
 
 	footer := ansi.Strip(m.renderFooter())
-	for _, want := range []string{"720p", "♪ audio", "mouse off", "★ 2/20", "● 2 new", "⟳ feeds", "1/2"} {
+	for _, want := range []string{"720p", "♪ audio", "mouse off", "★ 2/20 saved", "● 2 new", "⟳ refreshing", "1/2"} {
 		if !strings.Contains(footer, want) {
 			t.Errorf("the footer lacks %q: %q", want, footer)
 		}
@@ -73,7 +73,7 @@ func TestTheFooterShowsWhatRunsAndWhatChangesTheResultsAndDropsTheLeastImportant
 
 	m.width = 60
 	footer = ansi.Strip(m.renderFooter())
-	if strings.Contains(footer, "★") || strings.Contains(footer, "720p") || !strings.Contains(footer, "⟳ feeds") {
+	if strings.Contains(footer, "★") || strings.Contains(footer, "720p") || !strings.Contains(footer, "⟳ refreshing") {
 		t.Errorf("the least important go first and the running work stays: %q", footer)
 	}
 }

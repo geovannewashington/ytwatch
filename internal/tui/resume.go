@@ -2,7 +2,6 @@ package tui
 
 import (
 	"cmp"
-	"context"
 	"slices"
 	"strings"
 	"time"
@@ -125,7 +124,7 @@ func (m *Model) resumeStatus(videos []media.Video, opts player.Options) string {
 
 	v := videos[0]
 	if position := m.progress[v.ID]; resume.Resumable(position, videoLength(v)) {
-		return "Resuming at " + media.FormatDuration(position.Seconds())
+		return "Continuing at " + media.FormatDuration(position.Seconds())
 	}
 
 	return ""
@@ -515,27 +514,16 @@ func (m *Model) historyVideos() []media.Video {
 // how far it was watched. Esc returns to what was on screen.
 func (m *Model) openHistory() tea.Cmd {
 	if m.resumeDir == "" {
-		m.status = "Watch history is off" + noteMark + "see [history] in config.toml"
+		m.status = "History is off" + noteMark + "turn it on under [history] in the config file"
 		return nil
 	}
 
 	m.refreshProgress()
 	videos := m.historyVideos()
 	if len(videos) == 0 {
-		m.status = "No history yet" + noteMark + "the videos you play are listed here"
+		m.status = "No history yet" + noteMark + "the videos you play will show up here"
 		return nil
 	}
 
-	m.clearNarrow()
-	m.pushResults()
-	m.channel = nil
-	m.listTitle = "History"
-
-	return m.startStream("Opening...", func(_ context.Context, emit func(youtube.Event)) {
-		for i, v := range videos {
-			emit(youtube.Event{Kind: youtube.EventResult, Video: v, Count: i + 1, Rank: i * 10})
-		}
-		emit(youtube.Event{Kind: youtube.EventSearchDone, Count: len(videos)})
-		emit(youtube.Event{Kind: youtube.EventDetailsEnd, Count: len(videos)})
-	})
+	return m.showList("History", videos)
 }

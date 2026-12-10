@@ -77,7 +77,7 @@ func (m *Model) startNarrow() tea.Cmd {
 	}
 	m.searchMode, m.narrowTyping = true, true
 	m.setInput(m.narrowText)
-	m.status = "Find in the results"
+	m.status = "Type to find in the results"
 
 	return nil
 }

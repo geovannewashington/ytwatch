@@ -15,7 +15,7 @@ import (
 // startVisual begins a selection at the current result.
 func (m *Model) startVisual() {
 	if len(m.items) == 0 {
-		m.status = "Nothing to select"
+		m.status = "No results to select"
 		return
 	}
 	m.visual = true
@@ -99,7 +99,7 @@ func (s skipped) text() string {
 		return ""
 	}
 
-	return "skipped " + strings.Join(parts, ", ")
+	return strings.Join(parts, ", ") + " left out"
 }
 
 func plural(n int, word string) string {
@@ -146,7 +146,7 @@ func (m *Model) visualStatus() string {
 		}
 	}
 
-	text := "-- VISUAL -- " + fmt.Sprintf("%d selected", selected)
+	text := "Selecting" + noteMark + fmt.Sprintf("%d selected", selected)
 	if !m.visual {
 		text = fmt.Sprintf("%d marked", selected)
 	}

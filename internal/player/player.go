@@ -328,13 +328,13 @@ func Start(videos []media.Video, cfg config.Config, opts Options) (*Process, err
 	urls := make([]string, len(videos))
 	for i, v := range videos {
 		if urls[i] = v.CanonicalURL(); urls[i] == "" {
-			return nil, fmt.Errorf("could not determine a playable URL")
+			return nil, fmt.Errorf("this result has no link to play")
 		}
 	}
 
 	path, err := exec.LookPath("mpv")
 	if err != nil {
-		return nil, fmt.Errorf("mpv is not installed")
+		return nil, fmt.Errorf("mpv is not installed (run ytwatch doctor)")
 	}
 
 	// mpv expands ${...} in a title, so a literal $ is written as $$.
@@ -473,7 +473,7 @@ func OpenYouTubeChat(v media.Video, cfg config.Config) error {
 		return nil
 	}
 	if !validID(v.ID) {
-		return fmt.Errorf("could not identify the live video for chat")
+		return fmt.Errorf("could not tell which live video the chat is for")
 	}
 
 	return OpenChatWindow("https://www.youtube.com/live_chat?is_popout=1&v="+v.ID, cfg)
