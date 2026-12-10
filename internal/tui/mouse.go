@@ -310,6 +310,12 @@ func (m *Model) mouseInComments(msg tea.MouseMsg, wheel int) tea.Cmd {
 		return nil
 	}
 
+	if m.onBorder(msg.X) {
+		m.drag = dragState{kind: dragBorder}
+
+		return nil
+	}
+
 	if !inComments {
 		m.focus = previewPane
 		m.drag = dragState{kind: dragPreview, lastY: msg.Y}

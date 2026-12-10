@@ -272,3 +272,18 @@ func TestDraggingBelowTheListStopsAtTheLastRowThatShows(t *testing.T) {
 		t.Fatalf("selected %d is under the last row that shows (%d)", m.selected, last)
 	}
 }
+
+func TestDraggingTheBorderResizesThePanesWithTheCommentsOpen(t *testing.T) {
+	m := mouseModel(t)
+	m.showComments = true
+	m.comments = commentsView{id: "video000001", done: true, unfolded: map[string]bool{}}
+	before := m.paneShare()
+	resultsWidth, _ := m.paneWidths()
+	edge := resultsWidth + 4
+
+	m.Update(click(edge, 10))
+	m.Update(motion(edge-20, 10))
+	if m.paneShare() >= before {
+		t.Errorf("share = %d, was %d", m.paneShare(), before)
+	}
+}
