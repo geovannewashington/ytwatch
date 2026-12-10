@@ -33,8 +33,9 @@ func TestTranscriptWordIsACommandOnlyForAVideo(t *testing.T) {
 func fakeTranscript(t *testing.T, captions bool, err error) *string {
 	t.Helper()
 	gotLanguages := new(string)
-	oldDetails, oldFetch := transcriptDetails, transcriptFetch
-	t.Cleanup(func() { transcriptDetails, transcriptFetch = oldDetails, oldFetch })
+	oldDetails, oldFetch, oldLookup := transcriptDetails, transcriptFetch, transcriptLookup
+	t.Cleanup(func() { transcriptDetails, transcriptFetch, transcriptLookup = oldDetails, oldFetch, oldLookup })
+	transcriptLookup = func(string) (string, error) { return "yt-dlp", nil } // CI has no yt-dlp
 	transcriptDetails = func(_ context.Context, v []media.Video, _ locale.Locale, found func(media.Video)) error {
 		found(media.Video{ID: v[0].ID, Title: "A talk", Channel: "Chan", Duration: 60, CaptionsKnown: true, Captions: captions})
 		return nil

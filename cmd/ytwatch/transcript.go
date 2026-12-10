@@ -23,6 +23,7 @@ const detailsWait = 2 * time.Second
 var (
 	transcriptDetails = youtube.FetchDetailsBatch
 	transcriptFetch   = youtube.FetchTranscript
+	transcriptLookup  = exec.LookPath
 )
 
 // isTranscriptCommand tells whether args are "ytwatch transcript ..." for a
@@ -117,7 +118,7 @@ func runTranscript(args []string, cfg config.Config, stdout, stderr io.Writer) i
 		}
 	}
 
-	if _, err := exec.LookPath("yt-dlp"); err != nil {
+	if _, err := transcriptLookup("yt-dlp"); err != nil {
 		fmt.Fprintln(stderr, "ytwatch: yt-dlp is required. Run 'ytwatch doctor' to check everything ytwatch needs.")
 		return 1
 	}
