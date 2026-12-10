@@ -337,8 +337,8 @@ func TestPlayStartsTheFirstResultWhenTheListIsComplete(t *testing.T) {
 	m.SetConfig(config.Default())
 	m.SetLaunch(Launch{Play: true})
 	m.items = []media.Video{
-		{ID: "video000001", Title: "One", URL: "https://www.youtube.com/watch?v=video000001"},
-		{ID: "video000002", Title: "Two", URL: "https://www.youtube.com/watch?v=video000002"},
+		{ID: "video000001", Title: "One", Detailed: true, URL: "https://www.youtube.com/watch?v=video000001"},
+		{ID: "video000002", Title: "Two", Detailed: true, URL: "https://www.youtube.com/watch?v=video000002"},
 	}
 	m.selected = 1
 	m.generation = 1

@@ -151,6 +151,14 @@ type detailsLoadedMsg struct {
 	video      media.Video
 }
 
+// playFirstMsg is the first result (-p, continue) with its details, or without
+// them when they could not be read. Then it is played.
+type playFirstMsg struct {
+	generation int
+	video      media.Video
+	found      bool
+}
+
 // noteMark splits a status message from its note. The footer shows the note
 // dimmed after the message. sanitize removes control characters from titles,
 // so text from the network cannot contain it.
@@ -1177,7 +1185,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.playFirst = false
 				if first {
 					m.selected = 0
-					cmds = append(cmds, m.playSelected())
+					cmds = append(cmds, m.playFirstResult())
 				}
 			}
 		}
@@ -1272,6 +1280,16 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		return m, nil
+
+	case playFirstMsg:
+		if msg.generation != m.generation {
+			return m, nil
+		}
+		if msg.found {
+			m.eachCopy(msg.video.ID, func(v *media.Video) { *v = media.MergeDetails(*v, msg.video) })
+			m.noteDetails(msg.video.ID)
+		}
+		return m, m.playSelected()
 
 	case detailsLoadedMsg:
 		if msg.generation != m.generation {
@@ -2997,6 +3015,27 @@ func (m *Model) previewGeometry() (leftOuterWidth, rightInnerWidth, thumbRows, y
 	}
 	y = 5 // 3-line header, pane border, then PREVIEW title
 	return
+}
+
+// playFirstResult plays the selected result. A result without details has no
+// pictures for the seek bar yet (a video from the history never has them), so
+// they are read first. When they cannot be read, the video plays without them.
+func (m *Model) playFirstResult() tea.Cmd {
+	v, ok := m.selectedVideo()
+	if !ok || v.Detailed || v.IsChannel() || v.IsPlaylist() || !v.HasVideoID() {
+		return m.playSelected()
+	}
+
+	ctx, generation, loc := m.backgroundContext(), m.generation, m.locale()
+
+	return func() tea.Msg {
+		msg := playFirstMsg{generation: generation}
+		_ = youtube.FetchDetailsBatch(ctx, []media.Video{v}, loc, func(d media.Video) {
+			msg.video, msg.found = d, true
+		})
+
+		return msg
+	}
 }
 
 // playSelected plays the current result in mpv, or all of a visual selection
