@@ -291,6 +291,27 @@ func TestParseChannelPageReadsTheTabsTheChannelHas(t *testing.T) {
 	}
 }
 
+func TestParseChannelPageReadsTheBadgeAfterTheName(t *testing.T) {
+	page := func(icon string) []byte {
+		return []byte(`<script>var ytInitialData = {"metadata":{"channelMetadataRenderer":{"externalId":"UCthex"}},` +
+			`"header":{"pageHeaderRenderer":{"content":{"pageHeaderViewModel":{"title":{"dynamicTextViewModel":{"text":{"content":"X",` +
+			`"attachmentRuns":[{"element":{"type":{"imageType":{"image":{"sources":[{"clientResource":{"imageName":"` + icon + `"}}]}}}}}]}}}}}}}};</script>`)
+	}
+	for icon, want := range map[string][2]bool{
+		"CHECK_CIRCLE_FILLED": {true, false},
+		"AUDIO_BADGE":         {false, true},
+		"SOMETHING_ELSE":      {false, false},
+	} {
+		info, err := parseChannelPage(page(icon))
+		if err != nil || info.Verified != want[0] || info.Artist != want[1] {
+			t.Errorf("%s: verified = %v, artist = %v, err = %v", icon, info.Verified, info.Artist, err)
+		}
+	}
+	if info, _ := parseChannelPage([]byte(`<script>var ytInitialData = {"metadata":{"channelMetadataRenderer":{"externalId":"UCthex"}}};</script>`)); info.Verified || info.Artist {
+		t.Error("a channel without the icon has no badge")
+	}
+}
+
 func TestParseChannelPageReadsTheSubscribers(t *testing.T) {
 	page := func(parts string) []byte {
 		return []byte(`<script>var ytInitialData = {"metadata":{"channelMetadataRenderer":{"externalId":"UCthex"}},` +

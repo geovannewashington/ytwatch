@@ -84,7 +84,7 @@ func (m *Model) handleMouse(msg tea.MouseMsg) tea.Cmd {
 
 	// These own the keyboard in a way that the mouse must not break: a typed
 	// line that a click could cut in half, or a question that waits for y.
-	if m.searchMode || m.confirmQuit {
+	if m.searchMode || m.confirmQuit || m.confirm != nil {
 		return nil
 	}
 

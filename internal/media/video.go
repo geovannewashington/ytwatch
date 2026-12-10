@@ -45,6 +45,14 @@ type Video struct {
 	// PlaylistType tells a course or a podcast from a plain playlist. It is
 	// not in yt-dlp's data: ytwatch learns it from the page or tab it listed.
 	PlaylistType string `json:"-"`
+	// FeedCard is set for a followed channel in the list of subscriptions, and
+	// FeedNew is how many of its videos are new. In the list of the videos of a
+	// feed, FeedNew is 1 for a video that came since the channel was last looked
+	// at. FeedLast is when the newest video of a card was published, in seconds
+	// since 1970.
+	FeedCard bool  `json:"-"`
+	FeedNew  int   `json:"-"`
+	FeedLast int64 `json:"-"`
 	// SubscriberCount is the number of subscribers, in a channel result.
 	SubscriberCount   int64   `json:"channel_follower_count"`
 	Duration          float64 `json:"duration"`
@@ -319,6 +327,26 @@ func (v Video) ChannelPage() string {
 	if channelID.MatchString(v.ChannelID) {
 		return "https://www.youtube.com/channel/" + v.ChannelID
 	}
+	return ""
+}
+
+// FeedChannelID is the ID of the channel that v is, or belongs to. It is "" when
+// it is not known yet.
+func (v Video) FeedChannelID() string {
+	candidates := []string{v.ChannelID}
+	if v.IsChannel() {
+		candidates = []string{v.ID, v.ChannelID}
+	}
+	if parsed, err := url.Parse(v.ChannelPage()); err == nil {
+		candidates = append(candidates, strings.TrimPrefix(parsed.Path, "/channel/"))
+	}
+
+	for _, id := range candidates {
+		if channelID.MatchString(id) {
+			return id
+		}
+	}
+
 	return ""
 }
 

@@ -17,6 +17,7 @@ import (
 	"github.com/geovannewashington/ytwatch/internal/player"
 	"github.com/geovannewashington/ytwatch/internal/preview"
 	"github.com/geovannewashington/ytwatch/internal/resume"
+	"github.com/geovannewashington/ytwatch/internal/subs"
 	"github.com/geovannewashington/ytwatch/internal/tui"
 )
 
@@ -123,6 +124,7 @@ func main() {
 	model.SetKitty(preview.NewKitty(terminal, os.Getenv("TMUX") != ""), detected)
 	model.SetConfig(cfg)
 	model.SetLater(later.Path())
+	model.SetSubs(subs.Path())
 	model.SetLaunch(command.launch)
 
 	// mpv may have kept playing after an earlier ytwatch quit, so nobody

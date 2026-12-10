@@ -94,3 +94,13 @@ func TestParseArgsLaterIsAWordAlone(t *testing.T) {
 		t.Errorf("a search that starts with the word = %+v %q", got.launch, got.query)
 	}
 }
+
+func TestParseArgsSubsIsAWordAlone(t *testing.T) {
+	got, _ := parseArgs([]string{"subs"})
+	if got.query != "" || !got.launch.Subs {
+		t.Errorf("subs = %+v %q", got.launch, got.query)
+	}
+	if got, _ = parseArgs([]string{"subs", "tutorial"}); got.launch.Subs {
+		t.Error("a search that starts with the word is a search")
+	}
+}

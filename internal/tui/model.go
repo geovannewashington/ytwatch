@@ -30,6 +30,7 @@ import (
 	"github.com/geovannewashington/ytwatch/internal/preview"
 	"github.com/geovannewashington/ytwatch/internal/quality"
 	"github.com/geovannewashington/ytwatch/internal/resume"
+	"github.com/geovannewashington/ytwatch/internal/subs"
 	"github.com/geovannewashington/ytwatch/internal/theme"
 	"github.com/geovannewashington/ytwatch/internal/youtube"
 )
@@ -77,6 +78,8 @@ type channelDescMsg struct {
 	handle string
 	subs   int64
 	err    error
+	// verified and artist are the badge after the name of the channel.
+	verified, artist bool
 }
 
 // States of the lookup of the description of a channel result.
@@ -222,6 +225,7 @@ type Model struct {
 	mouseOn      bool             // the terminal sends the mouse to ytwatch (m turns it on and off)
 	margin       int              // empty columns left of the layout when the terminal is wider than maxWidth
 	confirmQuit  bool             // waiting for y/n after q or Ctrl+C
+	confirm      *confirmation    // a question in the footer, waiting for y
 	undo         *undoAction
 
 	filters     youtube.Filters // applied to every search
@@ -297,6 +301,11 @@ type Model struct {
 	countPrefix string
 	pendingG    bool
 
+	followsPath string       // the file of the subscriptions, empty when there is none
+	follows     []subs.Sub   // the channels that are followed
+	feeds       subs.Fetcher // fetches the feeds
+	refreshing  int          // how many refreshes of feeds are running
+
 	laterPath string        // the file of Watch later, empty when there is none
 	later     []later.Entry // the saved videos, the newest first
 
@@ -316,6 +325,7 @@ type Model struct {
 	streamCancel   context.CancelFunc
 	launchHistory  bool            // Init opens the history
 	launchLater    bool            // Init opens Watch later
+	launchSubs     bool            // Init opens the subscriptions
 	playFirst      bool            // play the first result when the list is complete
 	streamAsked    string          // the video and mode the lookup was started for
 	prefetchTried  map[string]bool // asked once: in flight, done or failed
@@ -436,6 +446,14 @@ func (m *Model) Init() tea.Cmd {
 	var cmds []tea.Cmd
 	if n := len(m.unfinished); n > 0 {
 		m.status = fmt.Sprintf("%d unfinished downloads%sD, then p to resume", n, noteMark)
+	} else if text := m.newVideosText(); text != "" {
+		m.status = text + noteMark + "gf opens the subscriptions"
+	}
+	if m.launchSubs {
+		if cmd := m.openSubs(); cmd != nil {
+			m.searchMode = false
+			cmds = append(cmds, cmd)
+		}
 	}
 	if m.launchLater {
 		if cmd := m.openLater(); cmd != nil {
@@ -861,7 +879,10 @@ func (m *Model) fetchChannelDescription(id string) tea.Cmd {
 
 	return func() tea.Msg {
 		info, err := youtube.FetchChannelInfo(ctx, address, loc)
-		return channelDescMsg{id: id, text: info.Description, avatar: info.Avatar, handle: info.Handle, subs: info.Subscribers, err: err}
+		return channelDescMsg{
+			id: id, text: info.Description, avatar: info.Avatar, handle: info.Handle, subs: info.Subscribers, err: err,
+			verified: info.Verified, artist: info.Artist,
+		}
 	}
 }
 
@@ -890,7 +911,14 @@ func (m *Model) applyChannelDescription(msg channelDescMsg) tea.Cmd {
 		if v.SubscriberCount <= 0 && msg.subs > 0 {
 			v.SubscriberCount = msg.subs
 		}
+		if msg.verified || msg.artist {
+			v.ChannelVerified = true
+		}
+		if msg.artist {
+			v.ChannelArtist = true
+		}
 	})
+	m.rememberChannelPage(msg.id, msg)
 
 	if v, ok := m.selectedVideo(); ok && v.ID == msg.id {
 		return m.scheduleThumbnail()
@@ -1437,12 +1465,27 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.spinnerFrame = (m.spinnerFrame + 1) % len(eqFrames)
 		return m, tickAnimation()
 
+	case feedRefreshMsg:
+		m.applyFeeds(msg)
+		return m, nil
+
 	case tea.MouseMsg:
 		cmd := m.handleMouse(msg)
 		return m, tea.Batch(cmd, m.loadMore(), m.loadChannelDescription())
 
 	case tea.KeyMsg:
 		m.playFirst = false // the user took over, so a later search does not play by itself
+		if question := m.confirm; question != nil {
+			m.confirm = nil
+			if key := msg.String(); key == "y" || key == "Y" {
+				return m, question.run()
+			}
+
+			m.status = "Canceled"
+
+			return m, nil
+		}
+
 		if m.confirmQuit {
 			if key := msg.String(); key == "y" || key == "Y" {
 				m.cancel()
@@ -1880,6 +1923,9 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 		if key == "l" {
 			return m.openLater() // gl: go to the videos saved for later
 		}
+		if key == "f" {
+			return m.openSubs() // gf: go to the followed channels
+		}
 		if key == "g" {
 			if m.focus == previewPane {
 				m.previewScroll = 0
@@ -2177,6 +2223,17 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 
 	case "r":
 		return m.beginSearch(m.query)
+
+	case "S":
+		return m.toggleSubscribe()
+
+	case "R":
+		return m.refreshSubs()
+
+	case "A":
+		m.markAllSeen()
+
+		return nil
 
 	case "w":
 		m.toggleLater()
@@ -3118,6 +3175,10 @@ func (m *Model) playSelectedFrom(startOver bool) tea.Cmd {
 		return nil
 	}
 
+	if v.FeedCard {
+		return m.openFeed(v) // Enter on a followed channel lists its latest videos
+	}
+
 	if v.IsChannel() {
 		return m.openSelectedChannel()
 	}
@@ -3941,6 +4002,9 @@ func channelFacts(v media.Video) []string {
 	if subs := v.SubscribersText(); subs != "" {
 		facts = append(facts, subs)
 	}
+	if v.FeedCard {
+		return append(facts, feedFacts(v, time.Now())...)
+	}
 	if len(facts) == 0 {
 		facts = []string{"channel"}
 	}
@@ -4146,9 +4210,14 @@ func (m *Model) renderFooter() string {
 		style = shortBadgeStyle // yellow in every theme
 		prefix = ""
 	}
+	if m.confirm != nil {
+		status = m.confirm.prompt + " y/n"
+		style = shortBadgeStyle
+		prefix = ""
+	}
 
 	suffix := ""
-	if !m.confirmQuit && len(m.playing) == 0 && !m.selecting() && (m.searchError == "" || len(m.items) > 0) {
+	if !m.confirmQuit && m.confirm == nil && len(m.playing) == 0 && !m.selecting() && (m.searchError == "" || len(m.items) > 0) {
 		if text, bar, ok := m.downloadStatus(status); ok {
 			status, suffix = text, bar
 		}
@@ -4334,15 +4403,14 @@ func (m *Model) renderHelp() string {
 		{"Enter  B", "Play (all of a playlist) / browse a playlist"},
 		{"c  Tab", "Open the channel of a video / switch its tabs (3 Tab: tab 3)"},
 		{"s  gh  gl", "Play from the start / history / Watch later list"},
-		{"Esc", "Back · quits on the main page"},
-		{"/  i  r", "Find in results or comments / edit search / repeat it"},
-		{"f", "Search filters: type, duration, date, license"},
+		{"Esc  q  ?", "Back (quits on the main page) / quit / close this help"},
+		{"/  i  r  f", "Find in the results / edit the search / repeat it / filters"},
 		{"V  Space", "Select a range / mark one · Enter plays, d downloads"},
 		{"d  D  a  Q", "Download / downloads panel / audio only / quality"},
 		{"u  w", "Undo a play, or pause a download / save for later"},
 		{"o  y  C", "Open / copy a link (3o: link 3) · read comments"},
 		{"t  m", "Next color theme / mouse on or off (to copy text)"},
-		{"?  q", "Close this help / quit"},
+		{"S  R  A  gf", "Follow a channel / refresh feeds / mark seen / open list"},
 	}
 	notes := []string{"Vim motions work too: gg, G, 5j, Ctrl+d and so on."}
 
@@ -4389,6 +4457,29 @@ func (m *Model) renderHelp() string {
 }
 
 func badgeInfo(v media.Video) (string, lipgloss.Style) {
+	if v.FeedCard {
+		if v.FeedNew > 0 {
+			return fmt.Sprintf("%d NEW", v.FeedNew), playlistBadgeStyle
+		}
+
+		return "CHANNEL", playlistBadgeStyle
+	}
+	if v.FeedNew > 0 {
+		label, _ := feedBadge(v)
+		if label != "" {
+			label = "NEW · " + label
+		} else {
+			label = "NEW"
+		}
+
+		return label, playlistBadgeStyle
+	}
+
+	return feedBadge(v)
+}
+
+// feedBadge is the badge of a result by what it is.
+func feedBadge(v media.Video) (string, lipgloss.Style) {
 	switch v.Kind() {
 	case media.KindLive:
 		return "LIVE", liveBadgeStyle

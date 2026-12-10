@@ -317,6 +317,23 @@ itself when you watch it to the end (`remove_watched = false` in `[later]` keeps
 `resume = true` in `[history]`, which is how ytwatch knows how far you got). The list is the file
 `~/.local/state/ytwatch/later.json` and is not synced with your YouTube account.
 
+## Subscriptions
+
+Following channels works like a feed reader, such as newsraft. `S` follows the channel of the selected result (or
+stops following it), after you confirm with `y`, `gf` or `ytwatch subs` opens the list of the channels you follow, with a card for each one, and
+`R` refreshes their feeds. The cards are the same as the ones of a channel search: the @handle, the subscribers, the
+verified or artist mark and the description. A channel with videos you haven't seen shows a `3 NEW` badge and goes to the top of the list.
+`Enter` on a card lists its latest videos, the new ones marked, and counts as looking at the channel. `A` marks all
+the channels as seen. Press `c` on a video there to open the whole channel, as usual.
+
+YouTube publishes a public feed for every channel, so there is no login and no account to protect. The price is
+that a feed only has the 15 newest videos, so if you stay away for a long time you can miss some. Nothing is fetched
+until you press `R`, and unchanged feeds are cheap (they are asked for with `ETag`). At the start, ytwatch only tells
+you how many videos were new at the last `R`.
+
+You can follow 50 channels. The list is the file `~/.local/state/ytwatch/subscriptions.json`, which is private and
+not synced with your YouTube account.
+
 ## History
 
 `gh` (as in go history) or `ytwatch history` (if you already know you want the history) lists the last 100 videos

@@ -68,6 +68,7 @@ func usageText(version string, r *lipgloss.Renderer, t theme.Theme) string {
 		{"COMMANDS", []helpRow{
 			{"history", "open the list of what you played"},
 			{"later", "open the videos you saved to watch later (w saves one)"},
+			{"subs", "follow channels: S follows, R refreshes, A marks seen"},
 			{"continue", "play the last video you played, where you left it"},
 			{"doctor", "check the programs and the session ytwatch uses"},
 			{"update [--check]", "install the latest release, or only look for it"},
@@ -103,7 +104,7 @@ func usageText(version string, r *lipgloss.Renderer, t theme.Theme) string {
 			{"d  D", "download (pick the format) / downloads panel"},
 			{"← → =", "resize the panes / reset the size"},
 			{"C", "read the comments"},
-			{"gh", "history"},
+			{"gh  gl  gf", "history / watch later (w saves) / followed channels (S follows)"},
 			{"?", "all the keys"},
 		}},
 		{"REQUIRES", requirements},

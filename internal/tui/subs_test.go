@@ -1,0 +1,279 @@
+package tui
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/geovannewashington/ytwatch/internal/media"
+	"github.com/geovannewashington/ytwatch/internal/subs"
+)
+
+const testChannel = "UCBJycsmduvYEL83R_U4JriQ"
+
+// feedServer answers with a feed that has the videos in *ids, the first one the
+// newest. The day of a video is 10 plus the last digit of its id.
+func feedServer(t *testing.T, ids *[]string) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b strings.Builder
+		b.WriteString(`<feed xmlns:yt="y"><yt:channelId>` + testChannel[2:] + `</yt:channelId><title>MKBHD</title>`)
+		for _, id := range *ids {
+			b.WriteString(fmt.Sprintf(`<entry><yt:videoId>%s</yt:videoId><title>Video %s</title><published>2026-12-%02dT10:00:00+00:00</published></entry>`, id, id, 10+int(id[len(id)-1]-'0')))
+		}
+		b.WriteString(`</feed>`)
+		_, _ = w.Write([]byte(b.String()))
+	}))
+	t.Cleanup(server.Close)
+
+	return server
+}
+
+func subsModel(t *testing.T, ids *[]string) *Model {
+	t.Helper()
+	m := New("")
+	m.width, m.height = 120, 40
+	m.searchMode = false
+	m.SetSubs(filepath.Join(t.TempDir(), "subscriptions.json"))
+	m.feeds = subs.Fetcher{Base: feedServer(t, ids).URL}
+	m.items = []media.Video{{ID: "video000001", Title: "A video", Channel: "MKBHD", ChannelID: testChannel, URL: "https://www.youtube.com/watch?v=video000001"}}
+
+	return m
+}
+
+// run does what Bubble Tea does with a command: it runs it and gives the message
+// back to the model.
+func run(m *Model, cmd tea.Cmd) {
+	for _, msg := range drain(cmd) {
+		if started, ok := msg.(searchStartedMsg); ok {
+			// A list that is streamed: its results arrive as events.
+			for event := range started.events {
+				m.Update(searchEventMsg{generation: started.generation, event: event})
+			}
+
+			continue
+		}
+		m.Update(msg)
+	}
+}
+
+func TestSubscribingReadsTheFeedAndTheFirstReadIsNotNew(t *testing.T) {
+	ids := []string{"vid00000003", "vid00000002", "vid00000001"}
+	m := subsModel(t, &ids)
+
+	// Following asks first, and any key but y cancels.
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'S'}})
+	if m.confirm == nil || !strings.Contains(m.confirm.prompt, "Follow MKBHD?") || len(m.follows) != 0 {
+		t.Fatalf("no question: %+v, follows %+v", m.confirm, m.follows)
+	}
+	if footer := ansi.Strip(m.renderFooter()); !strings.Contains(footer, "Follow MKBHD? y/n") {
+		t.Errorf("the question is not in the footer: %q", footer)
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
+	if m.confirm != nil || len(m.follows) != 0 || m.status != "Canceled" {
+		t.Fatalf("n should cancel: follows %+v, status %q", m.follows, m.status)
+	}
+
+	cmd := follow(m)
+	if len(m.follows) != 1 || !strings.Contains(m.status, "Following MKBHD") || !strings.Contains(m.status, "1 of 50") {
+		t.Fatalf("follows = %+v, status %q", m.follows, m.status)
+	}
+	run(m, cmd)
+
+	s := m.follows[0]
+	if len(s.Entries) != 3 || s.NewCount() != 0 || s.Name != "MKBHD" {
+		t.Errorf("after the first read: %+v", s)
+	}
+	if got := subs.Load(m.followsPath); len(got) != 1 || len(got[0].Entries) != 3 {
+		t.Error("the list was not saved")
+	}
+
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'S'}})
+	if m.confirm == nil || !strings.Contains(m.confirm.prompt, "Unfollow MKBHD?") || len(m.follows) != 1 {
+		t.Fatalf("unfollowing asks first: %+v", m.confirm)
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	if len(m.follows) != 0 || !strings.Contains(m.status, "Unfollowed MKBHD") {
+		t.Errorf("y unfollows it: %+v, %q", m.follows, m.status)
+	}
+}
+
+func TestRReadsTheFeedsAndGFListsTheChannelsWithTheirNewVideos(t *testing.T) {
+	ids := []string{"vid00000002", "vid00000001"}
+	m := subsModel(t, &ids)
+	run(m, follow(m))
+
+	ids = []string{"vid00000004", "vid00000003", "vid00000002", "vid00000001"}
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'R'}})
+	if !strings.Contains(m.status, "Refreshing 1 feed") {
+		t.Errorf("status = %q", m.status)
+	}
+	run(m, cmd)
+	if !strings.Contains(m.status, "2 videos new in 1 channel") {
+		t.Errorf("status = %q", m.status)
+	}
+
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'g'}})
+	_, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}})
+	run(m, cmd)
+	if !m.viewingSubs() || len(m.items) != 1 || m.items[0].FeedNew != 2 {
+		t.Fatalf("the list of channels: %+v", m.items)
+	}
+	screen := ansi.Strip(m.renderResultRows(70, 12))
+	if !strings.Contains(screen, "MKBHD") || !strings.Contains(screen, "2 NEW") || !strings.Contains(screen, "last video") {
+		t.Errorf("the card:\n%s", screen)
+	}
+
+	// Enter lists the videos of the feed, the new ones marked.
+	_, cmd = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	run(m, cmd)
+	if len(m.items) != 4 || m.items[0].FeedNew != 1 || m.items[1].FeedNew != 1 || m.items[2].FeedNew != 0 {
+		t.Fatalf("the feed: %+v", m.items)
+	}
+	if screen := ansi.Strip(m.renderResultRows(70, 12)); !strings.Contains(screen, "NEW") || !strings.Contains(screen, "Video vid00000004") {
+		t.Errorf("the feed on screen:\n%s", screen)
+	}
+	if m.follows[0].NewCount() != 0 {
+		t.Error("opening the channel counts as looking at it")
+	}
+
+	// Esc comes back to the channels, and they do not say new any more.
+	m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if !m.viewingSubs() || m.items[0].FeedNew != 0 {
+		t.Errorf("back in the channels: %+v", m.items)
+	}
+}
+
+// follow presses S and answers y to the question.
+func follow(m *Model) tea.Cmd {
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'S'}})
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+
+	return cmd
+}
+
+// drain runs a command, and the commands inside a batch.
+func drain(cmd tea.Cmd) []tea.Msg {
+	if cmd == nil {
+		return nil
+	}
+
+	msg := cmd()
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		var out []tea.Msg
+		for _, c := range batch {
+			out = append(out, drain(c)...)
+		}
+
+		return out
+	}
+	if msg == nil {
+		return nil
+	}
+
+	return []tea.Msg{msg}
+}
+
+func TestAMarksEveryChannelAsSeenAndTheLimitIsKept(t *testing.T) {
+	ids := []string{"vid00000001"}
+	m := subsModel(t, &ids)
+	for i := 0; i < subs.Limit; i++ {
+		id := fmt.Sprintf("UC%022d", i)
+		m.follows, _ = subs.Add(m.follows, subs.Sub{ID: id, Name: id, Entries: []subs.Entry{{ID: "vid00000001", Published: 50}}})
+	}
+
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'S'}})
+	if m.confirm != nil || len(m.follows) != subs.Limit || !strings.Contains(m.status, "full") {
+		t.Errorf("follows = %d, status %q", len(m.follows), m.status)
+	}
+
+	m.items = m.subCards()
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'A'}})
+	if videos, _ := m.newVideos(); videos != 0 || m.items[0].FeedNew != 0 {
+		t.Errorf("new = %d, first card %+v", videos, m.items[0])
+	}
+}
+
+func TestTheStartSaysHowManyVideosAreNewAndASentinelFeedFailureIsReported(t *testing.T) {
+	ids := []string{"vid00000001"}
+	m := subsModel(t, &ids)
+	m.follows = []subs.Sub{{ID: testChannel, Name: "MKBHD", SeenAt: 1, Entries: []subs.Entry{{ID: "vid00000001", Published: 5}}}}
+	m.Init()
+	if !strings.Contains(m.status, "1 new video in 1 channel") {
+		t.Errorf("status = %q", m.status)
+	}
+
+	m.applyFeeds(feedRefreshMsg{results: []feedResult{{id: testChannel, err: fmt.Errorf("YouTube answered HTTP 500")}}})
+	if !strings.Contains(m.status, "Could not refresh the feeds") || !strings.Contains(m.status, "HTTP 500") {
+		t.Errorf("status = %q", m.status)
+	}
+	if len(m.follows[0].Entries) != 1 {
+		t.Error("a failed read must keep what was read before")
+	}
+}
+
+func TestWithoutAFileTheSubscriptionKeysSayTheyAreNotAvailable(t *testing.T) {
+	m := New("")
+	m.width, m.height = 120, 40
+	m.searchMode = false
+	m.items = []media.Video{{ID: "video000001", Title: "x", ChannelID: testChannel}}
+	for _, key := range []rune{'S', 'R'} {
+		m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{key}})
+		if !strings.Contains(m.status, "not available") {
+			t.Errorf("%c: status = %q", key, m.status)
+		}
+	}
+}
+
+func TestACardShowsWhatEveryChannelResultShowsAndKeepsWhatThePageSaid(t *testing.T) {
+	ids := []string{"vid00000001"}
+	m := subsModel(t, &ids)
+	m.follows = []subs.Sub{{ID: testChannel, Name: "MKBHD", SeenAt: 1, Entries: []subs.Entry{{ID: "vid00000001", Published: 5}}}}
+	m.items = m.subCards()
+	m.selected = 0
+
+	// The page of the channel is read when its card is selected.
+	m.channelDescs = map[string]int{testChannel: descAsked}
+	m.applyChannelDescription(channelDescMsg{id: testChannel, text: "Reviews.", handle: "@mkbhd", subs: 20_000_000, verified: true})
+
+	if len(m.items) != 1 || m.items[0].Description != "Reviews." || !m.items[0].ChannelVerified {
+		t.Fatalf("the card = %+v", m.items[0])
+	}
+	screen := ansi.Strip(m.renderResultRows(90, 12))
+	for _, want := range []string{"MKBHD", "@mkbhd", "20.0M subscribers", "last video", "1 NEW"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("the card lacks %q:\n%s", want, screen)
+		}
+	}
+	if !strings.Contains(channelTitle(m.items[0]), media.Video{ChannelVerified: true}.ChannelBadge()) {
+		t.Error("the card has the verified mark")
+	}
+
+	saved := subs.Load(m.followsPath)
+	if len(saved) != 1 || saved[0].Handle != "@mkbhd" || saved[0].Subscribers != 20_000_000 || !saved[0].Verified {
+		t.Errorf("the page was not kept: %+v", saved)
+	}
+	if card := m.subCards()[0]; card.UploaderID != "@mkbhd" || card.SubscriberCount != 20_000_000 || !card.ChannelVerified {
+		t.Errorf("a new card has what was kept: %+v", card)
+	}
+}
+
+func TestSubscribingFromAChannelResultKeepsItsHandleAndBadge(t *testing.T) {
+	ids := []string{"vid00000001"}
+	m := subsModel(t, &ids)
+	m.items = []media.Video{{
+		ID: testChannel, Title: "MKBHD", WebpageURL: channelAddress(testChannel),
+		UploaderID: "@mkbhd", SubscriberCount: 20_000_000, ChannelVerified: true, ChannelArtist: true,
+	}}
+
+	follow(m)
+	if len(m.follows) != 1 || m.follows[0].Handle != "@mkbhd" || m.follows[0].Subscribers != 20_000_000 || !m.follows[0].Verified || !m.follows[0].Artist {
+		t.Errorf("follows = %+v", m.follows)
+	}
+}

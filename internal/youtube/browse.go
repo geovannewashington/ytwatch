@@ -139,6 +139,9 @@ type ChannelInfo struct {
 	// rounded ("46.8M"). It is 0 when the page does not say, or says it in a form
 	// that is not read.
 	Subscribers int64
+	// Verified is set for a verified channel, and Artist for an official artist
+	// channel (the music note). The page tells them by the icon after the name.
+	Verified, Artist bool
 	// Tabs are the tabs the channel has, in the order of ChannelTabs.
 	Tabs []int
 }
@@ -149,6 +152,27 @@ type channelData struct {
 		Page struct {
 			Content struct {
 				View struct {
+					Title struct {
+						Dynamic struct {
+							Text struct {
+								Runs []struct {
+									Element struct {
+										Type struct {
+											ImageType struct {
+												Image struct {
+													Sources []struct {
+														Resource struct {
+															Name string `json:"imageName"`
+														} `json:"clientResource"`
+													} `json:"sources"`
+												} `json:"image"`
+											} `json:"imageType"`
+										} `json:"type"`
+									} `json:"element"`
+								} `json:"attachmentRuns"`
+							} `json:"text"`
+						} `json:"dynamicTextViewModel"`
+					} `json:"title"`
 					Metadata struct {
 						Content struct {
 							Rows []struct {
@@ -244,6 +268,7 @@ func parseChannelPage(page []byte) (ChannelInfo, error) {
 		Description: data.Metadata.Channel.Desc,
 	}
 	info.Subscribers = subscribersOf(data)
+	info.Verified, info.Artist = badgeOf(data)
 	if logos := data.Metadata.Channel.Avatar.Thumbnails; len(logos) > 0 {
 		info.Avatar = logos[0].URL
 	}
@@ -253,6 +278,23 @@ func parseChannelPage(page []byte) (ChannelInfo, error) {
 		}
 	}
 	return info, nil
+}
+
+// badgeOf reads the icon after the name of the channel in the header: a check
+// mark for a verified channel and a music note for an official artist channel.
+func badgeOf(data channelData) (verified, artist bool) {
+	for _, run := range data.Header.Page.Content.View.Title.Dynamic.Text.Runs {
+		for _, source := range run.Element.Type.ImageType.Image.Sources {
+			switch source.Resource.Name {
+			case "CHECK_CIRCLE_FILLED":
+				verified = true
+			case "AUDIO_BADGE":
+				artist = true
+			}
+		}
+	}
+
+	return verified, artist
 }
 
 // subscribersOf reads the number of subscribers from the header of the page.
