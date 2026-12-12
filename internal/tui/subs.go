@@ -101,6 +101,7 @@ func (m *Model) subCards() []media.Video {
 			FeedCard: true, FeedNew: s.NewCount(), FeedLast: s.Latest(),
 			UploaderID: s.Handle, SubscriberCount: s.Subscribers,
 			ChannelVerified: s.Verified || s.Artist, ChannelArtist: s.Artist,
+			Thumbnail: s.Avatar, Description: s.Description,
 		})
 	}
 
@@ -478,8 +479,15 @@ func (m *Model) rememberChannelPage(id string, msg channelDescMsg) {
 		s.Subscribers = msg.subs
 	}
 	s.Verified, s.Artist = msg.verified, msg.artist
+	if avatar := subs.CleanAvatar(msg.avatar); avatar != "" {
+		s.Avatar = avatar
+	}
+	if text := strings.TrimSpace(msg.text); text != "" {
+		s.Description = subs.ClipDescription(text)
+	}
 
-	if s.Handle != before.Handle || s.Subscribers != before.Subscribers || s.Verified != before.Verified || s.Artist != before.Artist {
+	if s.Handle != before.Handle || s.Subscribers != before.Subscribers || s.Verified != before.Verified || s.Artist != before.Artist ||
+		s.Avatar != before.Avatar || s.Description != before.Description {
 		m.saveSubs()
 	}
 }

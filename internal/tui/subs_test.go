@@ -277,3 +277,17 @@ func TestSubscribingFromAChannelResultKeepsItsHandleAndBadge(t *testing.T) {
 		t.Errorf("follows = %+v", m.follows)
 	}
 }
+
+func TestSubCardsHaveTheSavedLogoAndDescription(t *testing.T) {
+	m := &Model{follows: []subs.Sub{{
+		ID: "UCabcdefghijklmnopqrstuv", Name: "A", Avatar: "https://yt3.ggpht.com/a", Description: "About A",
+	}}}
+
+	cards := m.subCards()
+	if len(cards) != 1 || cards[0].Thumbnail != "https://yt3.ggpht.com/a" || cards[0].Description != "About A" {
+		t.Errorf("the card should have the saved logo and text: %+v", cards)
+	}
+	if len(cards[0].ThumbnailCandidates()) == 0 {
+		t.Error("the saved logo should be a thumbnail to download")
+	}
+}

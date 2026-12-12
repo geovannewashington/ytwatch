@@ -28,7 +28,11 @@ const (
 
 	maxFileSize = 4 << 20
 	maxTextLen  = 200
-	maxTagLen   = 200
+
+	// MaxDescription is how many characters of the about text are kept.
+	MaxDescription = 1000
+	maxAvatarLen   = 500
+	maxTagLen      = 200
 )
 
 var (
@@ -60,6 +64,10 @@ type Sub struct {
 	Subscribers int64  `json:"subscribers,omitempty"`
 	Verified    bool   `json:"verified,omitempty"`
 	Artist      bool   `json:"artist,omitempty"`
+	// Avatar is the address of the logo and Description the start of the about
+	// text, so the card has them at once instead of after the page is read.
+	Avatar      string `json:"avatar,omitempty"`
+	Description string `json:"description,omitempty"`
 	// SeenAt is the publish time of the newest video that the user has seen. The
 	// videos that are newer are the new ones.
 	SeenAt int64 `json:"seen_at"`
@@ -187,6 +195,8 @@ func Load(path string) []Sub {
 
 		s.Name, s.Handle = clip(s.Name, maxTextLen), clip(s.Handle, maxTextLen)
 		s.Subscribers = max(s.Subscribers, 0)
+		s.Description = ClipDescription(s.Description)
+		s.Avatar = CleanAvatar(s.Avatar)
 		s.ETag, s.LastModified = clip(s.ETag, maxTagLen), clip(s.LastModified, maxTagLen)
 		if strings.ContainsAny(s.ETag+s.LastModified, "\r\n") {
 			s.ETag, s.LastModified = "", ""
@@ -209,6 +219,20 @@ func Load(path string) []Sub {
 
 	return subs
 }
+
+// CleanAvatar returns the address of a logo when it is a plain https address of
+// a sensible length, and "" otherwise. What is read from disk, and what a page
+// says, both go through it.
+func CleanAvatar(address string) string {
+	if !strings.HasPrefix(address, "https://") || len(address) > maxAvatarLen {
+		return ""
+	}
+
+	return address
+}
+
+// ClipDescription cuts the about text of a channel to MaxDescription characters.
+func ClipDescription(text string) string { return clip(text, MaxDescription) }
 
 // clip cuts text to max characters.
 func clip(text string, max int) string {

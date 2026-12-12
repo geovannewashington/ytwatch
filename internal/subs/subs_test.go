@@ -186,3 +186,19 @@ func TestSaveAndLoadRoundTripPrivatelyAndLoadChecksTheFile(t *testing.T) {
 		t.Error("no path, no list")
 	}
 }
+
+func TestSanitizeKeepsOnlyAPlainHTTPSAvatar(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "subs.json")
+	if err := Save(path, []Sub{
+		{ID: "UCabcdefghijklmnopqrstuv", Avatar: "https://yt3.ggpht.com/a"},
+		{ID: "UCabcdefghijklmnopqrstuw", Avatar: "http://yt3.ggpht.com/a"},
+		{ID: "UCabcdefghijklmnopqrstux", Avatar: "file:///etc/passwd"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	list := Load(path)
+	if len(list) != 3 || list[0].Avatar == "" || list[1].Avatar != "" || list[2].Avatar != "" {
+		t.Errorf("only the https avatar stays: %+v", list)
+	}
+}

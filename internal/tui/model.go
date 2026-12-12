@@ -1278,6 +1278,12 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 
+		// A channel card has no logo until its page is read, which asks for the
+		// thumbnail again. Trying now would only say "Thumbnail unavailable".
+		if v.FeedCard && len(v.ThumbnailCandidates()) == 0 {
+			return m, nil
+		}
+
 		ctx, cancel := context.WithTimeout(m.ctx, 8*time.Second)
 		m.thumbCancel = cancel
 		m.thumbLoadingID = msg.id
