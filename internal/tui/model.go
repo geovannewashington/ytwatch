@@ -359,7 +359,9 @@ type Model struct {
 
 	marqueeID   string
 	marqueeStep int
-	ticking     bool // a marquee tick is waiting, see needsTick
+	blink       bool   // Watchy has his eyes closed for a moment
+	greeting    string // what Watchy says when ytwatch opens
+	ticking     bool   // a marquee tick is waiting, see needsTick
 
 	themeName string
 
@@ -377,6 +379,7 @@ func New(initialQuery string) *Model {
 		runCommand:     links.Run,
 		query:          strings.TrimSpace(stripControls(initialQuery)),
 		status:         "",
+		greeting:       pickGreeting(time.Now()),
 		thumbnailPaths: make(map[string]string),
 		thumbLoadedAt:  make(map[string]time.Time),
 		thumbFailures:  make(map[string]time.Time),
@@ -471,6 +474,9 @@ func (m *Model) Init() tea.Cmd {
 	}
 	if m.query != "" {
 		cmds = append(cmds, m.beginSearch(m.query))
+	}
+	if m.animations == animFull {
+		cmds = append(cmds, scheduleBlink())
 	}
 
 	return tea.Batch(cmds...)
@@ -1171,6 +1177,14 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.fx.ticking = false // Update starts the next tick if an effect still runs
 		m.fxExpire()
 		return m, nil
+	case blinkMsg:
+		if m.animations != animFull {
+			return m, nil
+		}
+
+		return m, m.closeEyes()
+	case blinkOpenMsg:
+		return m, m.openEyes()
 	case marqueeMsg:
 		m.marqueeStep++
 		m.ticking = false // Update starts the next tick if it is still needed
@@ -4042,6 +4056,15 @@ func (m *Model) renderEmptyList(width, height int) []string {
 		}
 	}
 
+	// Before the first search Watchy greets, and what to do goes under it.
+	// The greeting only takes the place of the message when there is room for
+	// both, or the user would not be told what to do.
+	hint := ""
+	roomForHint := height >= mascotHeight+6 && width >= mascotWidth+2
+	if m.greeting != "" && roomForHint && mood == moodIdle && m.narrowBase == nil && !m.searching && !m.searchDone {
+		message, hint = m.greeting, message
+	}
+
 	caption := subtitleStyle.Render(truncate(message, width))
 	if height < mascotHeight+4 || width < mascotWidth+2 {
 		return []string{caption}
@@ -4052,8 +4075,11 @@ func (m *Model) renderEmptyList(width, height int) []string {
 		lines = append(lines, "")
 	}
 
-	lines = append(lines, renderMascot(width, mood, m.marqueeStep)...)
+	lines = append(lines, renderMascot(width, mood, m.marqueeStep, m.blink)...)
 	lines = append(lines, "", lipgloss.PlaceHorizontal(width, lipgloss.Center, caption))
+	if hint != "" {
+		lines = append(lines, lipgloss.PlaceHorizontal(width, lipgloss.Center, helpStyle.Render(truncate(hint, width))))
+	}
 
 	return lines
 }
