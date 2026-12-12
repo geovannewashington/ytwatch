@@ -336,7 +336,7 @@ Read a video instead of watching it, which is good for talks and lessons.
 - `Y` copies the transcript to the clipboard, so you can paste it into an LLM and ask for a summary.
 
 The text has the title, channel and link at the top, then paragraphs wrapped to 80 columns, without times. It is made
-from the captions of the video, in the languages of `subtitles` under `[mpv]` (English when empty). For each language,
+from the captions of the video, in the languages of `subtitles` under `[mpv]` (English by default). For each language,
 the original captions come before a translated copy, and a regional language such as `pt-BR` also tries `pt`. A video
 without captions in those languages has no transcript.
 
@@ -484,8 +484,8 @@ workspace = ""                # move mpv windows here; empty: leave them where t
 args = []                     # extra mpv arguments, for example ["--volume=60"] or ["--keep-open=no"]
 cookies_from_browser = ""     # for example "firefox"; read see Cookies in the README
 controls = "ytwatch"          # "ytwatch": controls like YouTube's; "mpv": keep mpv's own (or your uosc)
-subtitles = ""                # languages in order of preference, as YouTube names them: "en,pt-BR"; empty: none (j cycles in mpv)
-auto_subtitles = false        # also use YouTube's automatic captions for those languages
+subtitles = "en"              # languages in order of preference, as YouTube names them: "en,pt-BR"; empty: none (j cycles in mpv)
+auto_subtitles = true         # also use YouTube's automatic captions for those languages
 preload = true                # look up the stream of the selected video early, so it starts faster
 
 [chat]

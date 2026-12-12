@@ -266,7 +266,7 @@ type Chat struct {
 func Default() Config {
 	return Config{
 		General:  General{Quality: quality.Best},
-		MPV:      MPV{UI: "ytwatch", Prefetch: true},
+		MPV:      MPV{UI: "ytwatch", Prefetch: true, Subtitles: "en", AutoSubtitles: true},
 		Chat:     Chat{Enabled: true},
 		Download: Download{Dir: "~/Downloads/ytwatch", VideoFormat: "mp4", AudioFormat: "m4a"},
 		History:  History{Enabled: true, MaxAgeDays: 30, MaxEntries: 100, Resume: true},

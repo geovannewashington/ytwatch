@@ -87,14 +87,17 @@ func lookupArgs(cfg config.Config, opts Options) []string {
 	format, extractor := lookupSettings(cfg, opts)
 	args := []string{
 		"--no-warnings", "-J", "--flat-playlist", "--no-playlist",
-		"--sub-format", "ass/srt/best", "--sub-langs", "all", "--write-srt",
+		"--sub-format", "ass/srt/best", "--write-srt",
 		"--format", format, "--extractor-args", extractor,
 	}
 	if cfg.MPV.CookiesFromBrowser != "" {
 		args = append(args, "--cookies-from-browser", cfg.MPV.CookiesFromBrowser)
 	}
+	// --sub-langs adds up, so "all" is only given when no language is.
 	if cfg.MPV.Subtitles != "" && cfg.MPV.AutoSubtitles {
-		args = append(args, "--write-auto-subs", "--sub-langs", strings.ReplaceAll(cfg.MPV.Subtitles, ",", "|"))
+		args = append(args, "--write-auto-subs", "--sub-langs", strings.Join(captionLanguages(cfg.MPV.Subtitles), "|"))
+	} else {
+		args = append(args, "--sub-langs", "all")
 	}
 
 	return args

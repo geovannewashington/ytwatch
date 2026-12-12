@@ -111,9 +111,9 @@ func TestSubtitleArgs(t *testing.T) {
 		"off":            {config.MPV{}, nil},
 		"auto only":      {config.MPV{AutoSubtitles: true}, nil},
 		"manual":         {config.MPV{Subtitles: "en,pt-BR"}, []string{"--slang=en,pt-BR"}},
-		"with automatic": {config.MPV{Subtitles: "en", AutoSubtitles: true}, []string{"--slang=en", "--ytdl-raw-options-append=write-auto-subs=", "--ytdl-raw-options-append=sub-langs=en"}},
+		"with automatic": {config.MPV{Subtitles: "en", AutoSubtitles: true}, []string{"--slang=en-orig,en", "--ytdl-raw-options-append=write-auto-subs=", "--ytdl-raw-options-append=sub-langs=en-orig|en"}},
 		"several languages": {config.MPV{Subtitles: "en,pt-BR", AutoSubtitles: true},
-			[]string{"--slang=en,pt-BR", "--ytdl-raw-options-append=write-auto-subs=", "--ytdl-raw-options-append=sub-langs=en|pt-BR"}},
+			[]string{"--slang=en-orig,en,pt-BR-orig,pt-BR,pt-orig,pt", "--ytdl-raw-options-append=write-auto-subs=", "--ytdl-raw-options-append=sub-langs=en-orig|en|pt-BR-orig|pt-BR|pt-orig|pt"}},
 	} {
 		got := subtitleArgs(tc.mpv)
 		if strings.Join(got, "\n") != strings.Join(tc.want, "\n") {
@@ -134,7 +134,7 @@ func TestStartPassesTheSubtitleLanguages(t *testing.T) {
 	_ = p.Wait()
 
 	data, _ := os.ReadFile(out)
-	for _, want := range []string{"--slang=pt-BR,en", "--ytdl-raw-options-append=write-auto-subs=", "--ytdl-raw-options-append=sub-langs=pt-BR|en"} {
+	for _, want := range []string{"--slang=pt-BR-orig,pt-BR,pt-orig,pt,en-orig,en", "--ytdl-raw-options-append=write-auto-subs=", "--ytdl-raw-options-append=sub-langs=pt-BR-orig|pt-BR|pt-orig|pt|en-orig|en"} {
 		if !strings.Contains(string(data), want+"\n") {
 			t.Errorf("mpv must get %q as one argument:\n%s", want, data)
 		}
@@ -388,6 +388,7 @@ func fakeYtDlp(t *testing.T, body string) {
 
 func TestLookupKeyChangesWithWhatIsAskedFor(t *testing.T) {
 	cfg := config.Default()
+	cfg.MPV.Subtitles, cfg.MPV.AutoSubtitles = "", false
 	base := lookupKey(cfg, Options{Quality: "best"})
 	if lookupKey(cfg, Options{Quality: "best", StartOver: true}) != base {
 		t.Error("starting over does not change the lookup")

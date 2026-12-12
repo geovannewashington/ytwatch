@@ -242,20 +242,51 @@ func uiInput(videos []media.Video) mpvui.Input {
 // one, so the languages go to yt-dlp as the alternatives of a regular
 // expression (en|pt-BR). The languages are checked by the config, so they hold
 // nothing but letters, digits and hyphens, which are not special in it.
+//
+// For automatic captions YouTube has the speech written down ("en-orig") and a
+// translated copy ("en"). The copy is often refused (HTTP 429), and mpv then
+// shows nothing, so the written speech comes first.
 func subtitleArgs(mpv config.MPV) []string {
 	if mpv.Subtitles == "" {
 		return nil
 	}
 
-	args := []string{"--slang=" + mpv.Subtitles}
-	if mpv.AutoSubtitles {
-		args = append(args,
-			"--ytdl-raw-options-append=write-auto-subs=",
-			"--ytdl-raw-options-append=sub-langs="+strings.ReplaceAll(mpv.Subtitles, ",", "|"),
-		)
+	if !mpv.AutoSubtitles {
+		return []string{"--slang=" + mpv.Subtitles}
 	}
 
-	return args
+	names := captionLanguages(mpv.Subtitles)
+
+	return []string{
+		"--slang=" + strings.Join(names, ","),
+		"--ytdl-raw-options-append=write-auto-subs=",
+		"--ytdl-raw-options-append=sub-langs=" + strings.Join(names, "|"),
+	}
+}
+
+// captionLanguages lists the tracks that match the languages, best first. For
+// each language the original captions come before the plain track, and a
+// regional language such as pt-BR also tries pt, because YouTube names the
+// captions of a Portuguese video "pt-orig".
+func captionLanguages(languages string) []string {
+	var names []string
+	add := func(name string) {
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+
+	for _, language := range strings.Split(languages, ",") {
+		add(language + "-orig")
+		add(language)
+
+		if base, _, regional := strings.Cut(language, "-"); regional {
+			add(base + "-orig")
+			add(base)
+		}
+	}
+
+	return names
 }
 
 // resumeArgs are the mpv arguments that save the position of a video and start

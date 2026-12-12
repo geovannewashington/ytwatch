@@ -836,6 +836,34 @@ mp.observe_property("chapter-list", "native", function(_, v)
     end
     state.chapters = chapters
 end)
+-- YouTube has the speech of a video written down ("en-orig") and a translated
+-- copy ("en") that it often refuses to send (HTTP 429), so mpv shows nothing
+-- when it picks the copy. mpv treats both names as the same language, so the
+-- original is chosen here. Only an automatic track is swapped (its address says
+-- kind=asr): a track a person wrote stays. It is done once for each video, while
+-- the video has just started, so a track the user picks later stays too.
+local function prefer_original_captions(tracks)
+    local position = mp.get_property_number("time-pos", 0) or 0
+    if state.captions_done or type(tracks) ~= "table" or position > 3 then return end
+    local selected, originals = nil, {}
+    for _, track in ipairs(tracks) do
+        if track.type == "sub" and track.lang then
+            if track.selected then selected = track end
+            local base = track.lang:match("^(.+)%-orig$")
+            if base then originals[base] = track end
+        end
+    end
+    if not selected or selected.lang:match("%-orig$") then return end
+    local automatic = (selected["external-filename"] or ""):find("kind=asr", 1, true)
+    local original = originals[selected.lang]
+    if automatic and original then
+        state.captions_done = true
+        mp.set_property_number("sid", original.id)
+    end
+end
+
+mp.register_event("start-file", function() state.captions_done = false end)
+
 mp.observe_property("track-list", "native", function(_, v)
     local has = false
     if type(v) == "table" then
@@ -844,6 +872,7 @@ mp.observe_property("track-list", "native", function(_, v)
         end
     end
     state.has_subs = has
+    prefer_original_captions(v)
 end)
 mp.observe_property("demuxer-cache-state", "native", function(_, v)
     local ranges = {}

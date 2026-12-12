@@ -341,8 +341,13 @@ func TestParseSubtitles(t *testing.T) {
 	}
 
 	def, _ := Parse("")
-	if def.MPV.Subtitles != "" || def.MPV.AutoSubtitles {
-		t.Errorf("subtitles are off by default: %+v", def.MPV)
+	if def.MPV.Subtitles != "en" || !def.MPV.AutoSubtitles {
+		t.Errorf("English subtitles, automatic ones too, are on by default: %+v", def.MPV)
+	}
+
+	off, err := Parse("[mpv]\nsubtitles = \"\"")
+	if err != nil || off.MPV.Subtitles != "" {
+		t.Errorf("an empty subtitles turns them off: cfg=%+v err=%v", off.MPV, err)
 	}
 }
 
