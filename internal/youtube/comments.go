@@ -75,14 +75,41 @@ func FetchReplies(ctx context.Context, id string, loc locale.Locale, parents int
 		return nil, err
 	}
 
+	return groupReplies(all), nil
+}
+
+// groupReplies puts the replies under the top comment of their thread, in the
+// order yt-dlp gives them. A reply to a reply has the other reply as its
+// Parent, so the chain is followed up to the top comment. Looking at the direct
+// Parent only would lose the answers to replies, which are most of a long
+// thread.
+func groupReplies(all []Comment) map[string][]Comment {
+	parents := make(map[string]string, len(all))
+	for _, c := range all {
+		parents[c.ID] = c.Parent
+	}
+
 	replies := map[string][]Comment{}
 	for _, c := range all {
-		if !c.isTop() && len(replies[c.Parent]) < RepliesPerThread {
-			replies[c.Parent] = append(replies[c.Parent], c)
+		if c.isTop() {
+			continue
+		}
+
+		top := c.Parent
+		for range len(all) { // a loop in the data ends here
+			next, ok := parents[top]
+			if !ok || next == "root" || next == "" {
+				break
+			}
+			top = next
+		}
+
+		if len(replies[top]) < RepliesPerThread {
+			replies[top] = append(replies[top], c)
 		}
 	}
 
-	return replies, nil
+	return replies
 }
 
 func (c Comment) isTop() bool { return c.Parent == "root" || c.Parent == "" }

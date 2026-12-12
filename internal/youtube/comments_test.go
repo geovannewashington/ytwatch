@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -95,4 +96,47 @@ func TestFetchRepliesGroupsThemByCommentAndKeepsSomeOfEach(t *testing.T) {
 	if !strings.Contains(string(data), "max_comments=120,20,100,5") {
 		t.Errorf("yt-dlp should be asked for replies: %s", data)
 	}
+}
+
+func TestGroupRepliesFollowsAnswersToRepliesUpToTheTopComment(t *testing.T) {
+	all := []Comment{
+		{ID: "top", Parent: "root"},
+		{ID: "r1", Parent: "top"},
+		{ID: "r2", Parent: "r1"}, // answers a reply
+		{ID: "r3", Parent: "r2"},
+		{ID: "top2", Parent: "root"},
+		{ID: "s1", Parent: "top2"},
+	}
+
+	got := groupReplies(all)
+	if ids := commentIDs(got["top"]); ids != "r1 r2 r3" {
+		t.Errorf("replies of top = %s, want r1 r2 r3 in order", ids)
+	}
+	if ids := commentIDs(got["top2"]); ids != "s1" {
+		t.Errorf("replies of top2 = %s, want s1", ids)
+	}
+	if len(got) != 2 {
+		t.Errorf("only top comments hold replies: %v", got)
+	}
+}
+
+func TestGroupRepliesSurvivesALoopAndKeepsSomeOfEach(t *testing.T) {
+	groupReplies([]Comment{{ID: "a", Parent: "b"}, {ID: "b", Parent: "a"}})
+
+	all := []Comment{{ID: "top", Parent: "root"}}
+	for i := range RepliesPerThread + 3 {
+		all = append(all, Comment{ID: "r" + strconv.Itoa(i), Parent: "top"})
+	}
+	if got := groupReplies(all); len(got["top"]) != RepliesPerThread {
+		t.Errorf("kept %d replies, want %d", len(got["top"]), RepliesPerThread)
+	}
+}
+
+func commentIDs(list []Comment) string {
+	var ids []string
+	for _, c := range list {
+		ids = append(ids, c.ID)
+	}
+
+	return strings.Join(ids, " ")
 }
