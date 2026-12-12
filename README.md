@@ -438,6 +438,11 @@ They behave like everything else in ytwatch: `j` and `k` move, `Enter` folds the
 works in the comments too, by author or by text), and a comment that is too long for your window scrolls inside
 itself, so you can read the whole rant. The verified mark is there too, so you know who is who.
 
+The comments own the keyboard, so nothing can change the list under them. Commands that only change how ytwatch looks or
+act on the video you are reading about still work: `t` (theme), `m` (mouse), `a` (audio only), `Q` (quality), `D`
+(downloads), `?` (help), `d` (download), `w` (watch later), `S` (follow the channel), `T` and `Y` (transcript) and `s`
+(play from the start). Searching, filters, marks, undo and opening a channel wait until you close the comments with `q`.
+
 I usually like to read a few comments before watching the video itself. Sometimes it's interesting to see what the
 community is saying, and this is one more reason not to open the browser.
 

@@ -177,9 +177,9 @@ func (m *Model) commentsKey(msg tea.KeyMsg) tea.Cmd {
 
 func TestTheCommentsAndThePreviewShareTheKeyboardByFocus(t *testing.T) {
 	m := commentsModel(t)
-	for _, key := range []rune{'?', 'i'} {
+	for _, key := range []rune{'i', 'f'} {
 		m.commentsKey(runeKey(key))
-		if m.showHelp || m.searchMode || !m.showComments {
+		if m.showFilters || m.searchMode || !m.showComments {
 			t.Fatalf("%q must not reach the list while comments are open", key)
 		}
 	}
@@ -560,5 +560,66 @@ func TestRelativeNumbersShowTheDistanceToTheSelectedRow(t *testing.T) {
 		if got := strings.TrimSpace(rows[i*2])[:1]; got != want {
 			t.Errorf("row %d starts with %q, want %q:\n%s", i, got, want, strings.Join(rows, "\n"))
 		}
+	}
+}
+
+func TestCommandsThatLeaveTheListAloneWorkWhileCommentsAreOpen(t *testing.T) {
+	m := commentsModel(t)
+	selected, items := m.selected, len(m.items)
+
+	themeBefore := m.themeName
+	m.commentsKey(runeKey('t'))
+	if m.themeName == themeBefore || !m.showComments {
+		t.Errorf("t should change the theme and keep the comments: %q -> %q", themeBefore, m.themeName)
+	}
+
+	mouse := m.mouseOn
+	m.commentsKey(runeKey('m'))
+	if m.mouseOn == mouse {
+		t.Error("m should turn the mouse on or off")
+	}
+
+	audio := m.audioOnly
+	m.commentsKey(runeKey('a'))
+	if m.audioOnly == audio {
+		t.Error("a should toggle audio only")
+	}
+
+	for key, open := range map[rune]func() bool{
+		'Q': func() bool { return m.showQuality },
+		'D': func() bool { return m.showDownloads },
+		'?': func() bool { return m.showHelp },
+	} {
+		m.showQuality, m.showDownloads, m.showHelp = false, false, false
+		m.commentsKey(runeKey(key))
+		if !open() || !m.showComments {
+			t.Errorf("%c should open its menu and keep the comments", key)
+		}
+	}
+	m.showQuality, m.showDownloads, m.showHelp = false, false, false
+
+	if m.selected != selected || len(m.items) != items {
+		t.Error("none of these may change the list")
+	}
+}
+
+func TestCommandsThatChangeTheListStayOffWhileCommentsAreOpen(t *testing.T) {
+	m := commentsModel(t)
+	for _, key := range []rune{'c', 'B', 'f', 'i', 'V', 'u', 'R', 'A', 'r', 'g'} {
+		before := m.status
+		m.commentsKey(runeKey(key))
+		if !m.showComments || m.searchMode || m.showFilters || m.visual || m.channel != nil || m.status != before && key != 'r' {
+			t.Errorf("%c must not act while the comments are open (status %q)", key, m.status)
+		}
+	}
+}
+
+func TestPassKeysAlsoWorkWithThePreviewFocused(t *testing.T) {
+	m := commentsModel(t)
+	m.focus = previewPane
+	before := m.themeName
+	m.commentsKey(runeKey('t'))
+	if m.themeName == before {
+		t.Error("t should work in the preview pane too")
 	}
 }

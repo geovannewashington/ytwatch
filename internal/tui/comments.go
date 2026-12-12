@@ -338,6 +338,12 @@ func (m *Model) handleCommentsKey(msg tea.KeyMsg) tea.Cmd {
 		m.countPrefix = "" // a count only lives until the next command
 	}
 
+	// These do not change the list or the selection, so they work whichever
+	// pane has the focus.
+	if commentsPassKeys[key] {
+		return m.handleKey(msg)
+	}
+
 	// With the preview focused, only the keys that scroll it work.
 	if m.focus == previewPane {
 		if previewScrollKeys[key] {
@@ -681,6 +687,18 @@ func (c *commentsView) visibleLines(rows []commentRow, width, room int) []string
 	c.lineRows = c.lineRows[:min(len(c.lineRows), room)]
 
 	return lines[:min(len(lines), room)]
+}
+
+// commentsPassKeys are the commands that still work while the comments are
+// open. The comments own the keyboard so that nothing changes the list under
+// them: a search, a filter, a mark, an undo or opening a channel would. These
+// only change how ytwatch looks or acts, or act on the video whose comments
+// are open, and leave the list as it is: theme, mouse, audio only, quality, the
+// downloads and the help, downloading, saving for later, following the channel,
+// the transcript and playing from the start.
+var commentsPassKeys = map[string]bool{
+	"t": true, "m": true, "a": true, "Q": true, "shift+q": true, "D": true, "shift+d": true, "?": true,
+	"d": true, "w": true, "S": true, "T": true, "Y": true, "s": true,
 }
 
 // previewScrollKeys are the keys that still work while the comments are open
