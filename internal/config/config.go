@@ -30,6 +30,7 @@ type Config struct {
 	Preview  Preview
 	History  History
 	Later    Later
+	Subs     Subs
 	Cache    Cache
 	UI       UI
 	Search   Search
@@ -110,6 +111,12 @@ type History struct {
 // is what tells how far each video went).
 type Later struct {
 	RemoveWatched bool
+}
+
+// Subs configures the followed channels. Notify shows a desktop notification
+// (notify-send) when a refresh with R finds new videos.
+type Subs struct {
+	Notify bool
 }
 
 // Resumes tells whether the position in the videos is remembered.
@@ -271,6 +278,7 @@ func Default() Config {
 		Download: Download{Dir: "~/Downloads/ytwatch", VideoFormat: "mp4", AudioFormat: "m4a"},
 		History:  History{Enabled: true, MaxAgeDays: 30, MaxEntries: 100, Resume: true},
 		Later:    Later{RemoveWatched: true},
+		Subs:     Subs{Notify: true},
 		Preview:  Preview{HideOnBlur: true},
 		Cache:    Cache{MaxAgeDays: 7, MaxSizeMB: 100},
 		UI:       UI{Animations: "full", ResultsWidth: 53, FPS: 60, Mouse: true},
@@ -464,6 +472,9 @@ func (c *Config) set(section, key, raw string) error {
 		c.History.MaxEntries, err = parseBoundedInt(raw, 100000)
 	case "history.resume":
 		c.History.Resume, err = strconv.ParseBool(raw)
+
+	case "subs.notify":
+		c.Subs.Notify, err = strconv.ParseBool(raw)
 
 	case "later.remove_watched":
 		c.Later.RemoveWatched, err = strconv.ParseBool(raw)

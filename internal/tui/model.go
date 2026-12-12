@@ -307,8 +307,9 @@ type Model struct {
 	feeds       subs.Fetcher // fetches the feeds
 	refreshing  int          // how many refreshes of feeds are running
 
-	laterPath string        // the file of Watch later, empty when there is none
-	later     []later.Entry // the saved videos, the newest first
+	laterPath string                         // the file of Watch later, empty when there is none
+	later     []later.Entry                  // the saved videos, the newest first
+	notifier  func(title, body string) error // shows a desktop notification, nil for none
 
 	metadataDone   bool
 	thumbnailPaths map[string]string
@@ -3861,6 +3862,9 @@ func (m *Model) renderResultRows(width, height int) string {
 			}
 			badge = style.Render(label)
 		}
+		if mark := newBadge(v); mark != "" {
+			badge = strings.TrimSpace(newStyle.Bold(true).Render(mark) + " " + badge)
+		}
 
 		leftWidth := width
 		if badge != "" {
@@ -3880,6 +3884,14 @@ func (m *Model) renderResultRows(width, height int) string {
 		}
 
 		if !selected && !m.inSelection(i) {
+			// A whole row of something unseen is coloured, and so is a saved
+			// video. The unseen colour wins when both are true.
+			switch {
+			case v.FeedNew > 0:
+				titleStyle = newStyle
+			case m.isLater(v.ID):
+				titleStyle = savedStyle
+			}
 			if phase, fading := m.rowFade(v.ID); fading {
 				titleStyle = fadeStyles()[phase+1]
 			}
@@ -3895,8 +3907,11 @@ func (m *Model) renderResultRows(width, height int) string {
 		if v.IsPlaylist() {
 			prefix = playlistBadgeStyle.Render(playlistMarkOf(v) + " ")
 			titleWidth -= 2
+		} else if v.FeedCard {
+			prefix = rssStyle.Render(rssMark + " ")
+			titleWidth -= 2
 		} else if m.isLater(v.ID) {
-			prefix = searchStyle.Render(laterMark)
+			prefix = savedStyle.Render(laterMark)
 			titleWidth -= 2
 		}
 
@@ -4737,26 +4752,28 @@ func (m *Model) renderHelp() string {
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, box)
 }
 
+// badgeInfo is the badge of a result by what it is. The mark of new videos is
+// not part of it: newBadge has its own colour, so it does not blend with the
+// badge of a Short or a replay next to it.
 func badgeInfo(v media.Video) (string, lipgloss.Style) {
 	if v.FeedCard {
-		if v.FeedNew > 0 {
-			return fmt.Sprintf("%d NEW", v.FeedNew), playlistBadgeStyle
-		}
-
-		return "CHANNEL", playlistBadgeStyle
-	}
-	if v.FeedNew > 0 {
-		label, _ := feedBadge(v)
-		if label != "" {
-			label = "NEW · " + label
-		} else {
-			label = "NEW"
-		}
-
-		return label, playlistBadgeStyle
+		return "RSS", rssStyle
 	}
 
 	return feedBadge(v)
+}
+
+// newBadge is the mark of what the user has not seen: "NEW" on a video and
+// "3 NEW" on a followed channel. It is empty when there is nothing new.
+func newBadge(v media.Video) string {
+	switch {
+	case v.FeedNew <= 0:
+		return ""
+	case v.FeedCard:
+		return fmt.Sprintf("%d NEW", v.FeedNew)
+	}
+
+	return "NEW"
 }
 
 // feedBadge is the badge of a result by what it is.

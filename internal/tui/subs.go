@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -22,7 +23,7 @@ import (
 // (the 15 newest videos), so no account is needed, and nothing is fetched until R.
 
 // subsTitle is the name of the list of channels.
-const subsTitle = "Subscriptions"
+const subsTitle = "Subscriptions (RSS)"
 
 // maxFeedRefreshes is how many feeds are refreshed at the same time.
 const maxFeedRefreshes = 4
@@ -40,6 +41,21 @@ type feedResult struct {
 	id     string
 	result subs.Result
 	err    error
+}
+
+// SetNotifier sets the function that shows a desktop notification when a
+// refresh finds new videos ([subs] notify). Without it there are none.
+func (m *Model) SetNotifier(send func(title, body string) error) { m.notifier = send }
+
+// notifyNew tells the desktop how many videos a refresh found.
+func (m *Model) notifyNew(added, channels int) {
+	if added <= 0 || !m.cfg.Subs.Notify || m.notifier == nil {
+		return
+	}
+
+	send := m.notifier
+	body := "Channels with new videos: " + strconv.Itoa(channels)
+	go func() { _ = send("ytwatch brought "+plural(added, "new video")+"!", body) }()
 }
 
 // SetSubs turns the subscriptions on, with the channels in the file at path.
@@ -401,6 +417,10 @@ func (m *Model) applyFeeds(msg feedRefreshMsg) {
 	}
 
 	after, channels := m.newVideos()
+	if !msg.quiet && failed < len(msg.results) {
+		m.notifyNew(after-before, channels)
+	}
+
 	switch {
 	case msg.quiet && failed > 0:
 		m.status = "Could not refresh the feed" + noteMark + clean(firstErr.Error())

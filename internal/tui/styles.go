@@ -33,6 +33,9 @@ var (
 	upcomingBadgeStyle lipgloss.Style
 	pastLiveBadgeStyle lipgloss.Style
 	playlistBadgeStyle lipgloss.Style
+	newStyle           lipgloss.Style // unseen videos and their badge
+	savedStyle         lipgloss.Style // videos saved for later
+	rssStyle           lipgloss.Style // the RSS mark of the followed channels
 	playingStyle       lipgloss.Style
 	panelStyle         lipgloss.Style
 	activePanelStyle   lipgloss.Style
@@ -76,6 +79,9 @@ func ApplyTheme(t theme.Theme) {
 	upcomingBadgeStyle = plain(secondary)
 	pastLiveBadgeStyle = plain(color("vod"))
 	playlistBadgeStyle = plain(accent)
+	newStyle = plain(color("new"))
+	savedStyle = plain(color("saved"))
+	rssStyle = plain(color("vod")) // orange in most themes, as the RSS icon is
 	playingStyle = plain(accent)
 	panelStyle = box(color("border")).Padding(0, 1)
 	activePanelStyle = box(accent).Padding(0, 1)
@@ -96,6 +102,10 @@ func equalizer(frame, n int) string {
 
 	return playingStyle.Render(b.String())
 }
+
+// rssMark is a Nerd Font icon (nf-md-rss) in front of a followed channel, so
+// it is clear that the subscriptions are RSS feeds of YouTube and nothing else.
+const rssMark = "\U000f046b"
 
 // playlistMark precedes playlist titles. Pick symbols that every terminal and
 // multiplexer measures as one cell: tmux counts U+2630 (☰) as two cells while

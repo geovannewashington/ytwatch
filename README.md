@@ -235,7 +235,7 @@ to create your own:
 ```toml
 [theme]
 name = "catppuccin"   # or: terminal (default, follows pywal), everforest, gruvbox, nord, tokyonight, rose-pine, dracula
-# accent = "#a6e3a1"  # and your own colors: accent, secondary, live, short, vod, muted, subtle, border, error
+# accent = "#a6e3a1"  # and your own colors: accent, secondary, live, short, vod, new, saved, muted, subtle, border, error
 ```
 
 <img src="docs/assets/ytwatch-gruvbox.png" width="900" alt="ytwatch with the gruvbox theme">
@@ -385,8 +385,15 @@ Following channels works like a feed reader, such as newsraft.
 - `A` marks all the channels as seen.
 
 The cards are the same as the ones of a channel search: the @handle, the subscribers, the verified or artist mark and
-the description. A channel with videos you haven't seen shows a `3 NEW` badge and goes to the top of the list. Press `c`
-on a video there to open the whole channel, as usual.
+the description. Every card has an RSS icon and an `RSS` badge, because that is what a subscription is here. A channel
+with videos you haven't seen shows a `3 NEW` badge, its whole row is drawn in the `new` color (purple), and it goes to
+the top of the list. The same goes for the new videos of a channel. The `NEW` badge has its own color, so it is not
+mixed up with `SHORT` or `LIVE REPLAY` next to it. Videos saved with `w` are drawn in the `saved` color. Press `c` on a
+video there to open the whole channel, as usual.
+
+When `R` finds new videos, ytwatch also shows a desktop notification, "ytwatch brought 3 new videos!", with
+`notify-send` (it works with dunst, mako and swaync). The text has only counts, never titles from YouTube. Set
+`notify = false` under `[subs]` to turn it off.
 
 YouTube publishes a public feed for every channel, so there is no login and no account to protect. The price is that a
 feed only has the 15 newest videos, so if you stay away for a long time you can miss some. Nothing is fetched until you
@@ -501,7 +508,7 @@ args = []                     # extra yt-dlp arguments, for example ["--embed-me
 
 [theme]
 name = "terminal"             # catppuccin, everforest, gruvbox, nord, tokyonight, rose-pine, dracula
-# accent = "#a6e3a1"          # any color: accent, secondary, live, short, vod, muted, subtle, border, error
+# accent = "#a6e3a1"          # any color: accent, secondary, live, short, vod, new, saved, muted, subtle, border, error
 
 [preview]
 output = "auto"               # auto, off, kitty, halfblocks, ueberzugpp, x11, wayland, sixel, iterm2, chafa
@@ -520,6 +527,9 @@ enabled = true
 max_age_days = 30             # also how long the place in a video is remembered
 max_entries = 100
 resume = true                 # remember where you stopped in each video (needs enabled = true)
+
+[subs]
+notify = true                 # a desktop notification (notify-send) when R finds new videos
 
 [later]
 remove_watched = true        # a saved video leaves the list when you watch it to the end (needs resume = true)

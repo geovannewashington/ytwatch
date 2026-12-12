@@ -14,6 +14,7 @@ import (
 
 	"github.com/geovannewashington/ytwatch/internal/config"
 	"github.com/geovannewashington/ytwatch/internal/later"
+	"github.com/geovannewashington/ytwatch/internal/notify"
 	"github.com/geovannewashington/ytwatch/internal/player"
 	"github.com/geovannewashington/ytwatch/internal/preview"
 	"github.com/geovannewashington/ytwatch/internal/resume"
@@ -136,6 +137,7 @@ func main() {
 	model.SetConfig(cfg)
 	model.SetLater(later.Path())
 	model.SetSubs(subs.Path())
+	model.SetNotifier(notify.Send)
 	model.SetLaunch(command.launch)
 
 	// mpv may have kept playing after an earlier ytwatch quit, so nobody

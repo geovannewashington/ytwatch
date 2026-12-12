@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
@@ -289,5 +290,80 @@ func TestSubCardsHaveTheSavedLogoAndDescription(t *testing.T) {
 	}
 	if len(cards[0].ThumbnailCandidates()) == 0 {
 		t.Error("the saved logo should be a thumbnail to download")
+	}
+}
+
+func notifyingModel(t *testing.T) (*Model, chan string) {
+	t.Helper()
+	ids := []string{"vid00000001"}
+	m := subsModel(t, &ids)
+	m.cfg.Subs.Notify = true
+	sent := make(chan string, 4)
+	m.SetNotifier(func(title, body string) error {
+		sent <- title + "|" + body
+		return nil
+	})
+	m.follows = []subs.Sub{{ID: testChannel, Name: "MKBHD", SeenAt: 100, Checked: 1}}
+
+	return m, sent
+}
+
+func newEntryResult() subs.Result {
+	return subs.Result{Entries: []subs.Entry{{ID: "vid00000001", Title: "New", Published: 500}}}
+}
+
+func TestARefreshThatFindsNewVideosNotifiesTheDesktop(t *testing.T) {
+	m, sent := notifyingModel(t)
+	m.applyFeeds(feedRefreshMsg{results: []feedResult{{id: testChannel, result: newEntryResult()}}})
+
+	select {
+	case got := <-sent:
+		if got != "ytwatch brought 1 new video!|Channels with new videos: 1" {
+			t.Errorf("notification = %q", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no notification was sent")
+	}
+}
+
+func TestNoNotificationWhenQuietOffOrNothingNew(t *testing.T) {
+	m, sent := notifyingModel(t)
+	m.applyFeeds(feedRefreshMsg{quiet: true, results: []feedResult{{id: testChannel, result: newEntryResult()}}})
+
+	m, off := notifyingModel(t)
+	m.cfg.Subs.Notify = false
+	m.applyFeeds(feedRefreshMsg{results: []feedResult{{id: testChannel, result: newEntryResult()}}})
+
+	m, none := notifyingModel(t)
+	m.applyFeeds(feedRefreshMsg{results: []feedResult{{id: testChannel, result: subs.Result{NotModified: true}}}})
+
+	time.Sleep(100 * time.Millisecond)
+	for name, ch := range map[string]chan string{"quiet": sent, "off": off, "nothing new": none} {
+		select {
+		case got := <-ch:
+			t.Errorf("%s: unexpected notification %q", name, got)
+		default:
+		}
+	}
+}
+
+func TestNewVideosHaveTheirOwnBadgeBesideTheKindBadge(t *testing.T) {
+	short := media.Video{ID: "short000001", Short: true, FeedNew: 1}
+	if got := newBadge(short); got != "NEW" {
+		t.Errorf("new badge = %q", got)
+	}
+	if label, _ := badgeInfo(short); label != "⚡ SHORT" {
+		t.Errorf("the kind badge stays on its own: %q", label)
+	}
+
+	card := media.Video{ID: testChannel, FeedCard: true, FeedNew: 3}
+	if newBadge(card) != "3 NEW" {
+		t.Errorf("card new badge = %q", newBadge(card))
+	}
+	if label, _ := badgeInfo(card); label != "RSS" {
+		t.Errorf("a followed channel says RSS: %q", label)
+	}
+	if newBadge(media.Video{}) != "" {
+		t.Error("nothing new, no badge")
 	}
 }
