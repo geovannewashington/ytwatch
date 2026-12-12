@@ -4993,8 +4993,12 @@ func sanitize(s string) string {
 			return r
 		case r == 0x200d || (r >= 0xfe00 && r <= 0xfe0f) || (r >= 0x2190 && r <= 0x2bff) || r >= 0x1f000:
 			return -1
-		case unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Mc, r):
-			// lipgloss and terminals count these differently.
+		case unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Mc, r) || unicode.Is(unicode.Me, r):
+			// lipgloss and terminals count these differently. The enclosing
+			// keycap (U+20E3) is one: 1️⃣ is a digit, an invisible selector and
+			// the keycap, and the terminal draws the keycap over a cell of its
+			// own while the width library counts it as nothing. What is left
+			// is the plain digit.
 			return -1
 		case widthIsUnsafe(r):
 			return -1
