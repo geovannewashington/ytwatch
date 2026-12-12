@@ -40,6 +40,7 @@ People who already have this mindset will find it easier, and probably almost ob
 - [Starting out](#starting-out)
 - [Searching and narrowing it down](#searching-and-narrowing-it-down)
 - [Moving around](#moving-around)
+- [Keys at a glance](#keys-at-a-glance)
 - [Playing](#playing)
 - [Workspaces](#workspaces-or-why-tiling-window-manager-users-will-like-this)
 - [Links in the description](#links-in-the-description)
@@ -133,9 +134,15 @@ dependencies are:
 | `wl-clipboard` (Wayland) or `xclip` / `xsel` (X11) | yes | So you can "yank" links around, the equivalent of YouTube's "share" feature. |
 | `wmctrl` | optional | Moves windows to a workspace on X11. Not needed on i3 or on Wayland, and only if you set a `workspace` in the config. |
 | `ueberzugpp` | optional | Only if your terminal emulator has no image protocol and you still want sharp thumbnails. Without it you get half-block thumbnails. The cost is one extra process. |
+| `libnotify` (`notify-send`) | optional | The desktop notification when `R` finds new videos in your [subscriptions](#subscriptions). It needs a notification daemon such as dunst, mako or swaync. |
+| a [Nerd Font](https://www.nerdfonts.com) | optional | The little icons: the RSS mark of followed channels and the verified mark of channels. Without one they show as boxes. |
 
-On Arch Linux: `sudo pacman -S yt-dlp mpv ffmpeg ueberzugpp wl-clipboard`.
+On Arch Linux: `sudo pacman -S yt-dlp mpv ffmpeg wl-clipboard` (add `ueberzugpp` and `libnotify` if you want them).
 On Debian and Ubuntu the packaged `yt-dlp` is too old for YouTube, use `pipx install yt-dlp`.
+
+YouTube also makes `yt-dlp` solve a small JavaScript puzzle for some videos, so it needs a JavaScript runtime
+(`deno` is the recommended one, `nodejs` works too). On Arch the `yt-dlp` package already pulls `deno` in. Elsewhere,
+if `ytwatch doctor` is happy but a video does not play, this is the first thing to check.
 
 ## Starting out
 
@@ -177,9 +184,16 @@ ytwatch also comes with some subcommands and CLI options that make it snappier t
    ytwatch -t live dark souls
    ```
 
+Other subcommands: `ytwatch later` (your saved videos), `ytwatch subs` (your followed channels),
+`ytwatch transcript LINK` (the text of a video, to pipe), `ytwatch doctor` and `ytwatch update`.
+
 There are more flags (`-d` for duration, `-u` for date, `-q` for quality, `-p` to play the first result right away),
 and `ytwatch --help` lists all of them. They only last for that run, if you want something permanent, that's what
 the [config file](#configuration) is for.
+
+When there is nothing to show yet, Watchy, the little TV-faced mascot, keeps you company: he greets you (the greeting
+changes every time, and sometimes it depends on the time of day), blinks now and then, and wiggles his antennae while
+a search runs. The blinking stops with `animations = "minimal"` or `"off"` under `[ui]`.
 
 ## Searching and narrowing it down
 
@@ -244,6 +258,26 @@ Thumbnails work in any terminal: sharp in kitty and Ghostty, half-blocks everywh
 are not as cool and use a terminal emulator without an image protocol (*coughs in Alacritty*), you get real
 images by installing `ueberzugpp`.
 
+## Keys at a glance
+
+`?` inside ytwatch shows them all, but here is the short version:
+
+| Keys | What they do |
+|---|---|
+| `j` `k`, `Ctrl-d` `Ctrl-u`, `gg` `G`, `H` `M` `L` | Move, as in Vim. A number first repeats it: `5j`. |
+| `i`, `/`, `f`, `r` | Edit the search, narrow the results, open the filters, search again. |
+| `Enter`, `s`, `Space`, `V` | Play, play from the start, mark one result, select a range. |
+| `Q`, `a` | Quality menu, audio only on or off. |
+| `d`, `D` | Download, open the downloads panel. |
+| `w`, `gl` | Save for later, open the Watch later list. |
+| `S`, `gf`, `R`, `A` | Follow a channel, open the followed channels, refresh the feeds, mark all as seen. |
+| `c`, `B`, `C` | Open the channel, browse the playlist, read the comments. |
+| `T`, `Y` | Save the transcript, copy the transcript. |
+| `o`, `y`, `3o`, `3y` | Open or copy the link of the video, or link 3 of the description. |
+| `gh`, `u` | Open the history, undo the last action (only for a few seconds). |
+| `t`, `m`, `←` `→` `=` | Try a theme, turn the mouse on or off, resize the panes. |
+| `Esc`, `q` | Go back one step, and at the top quit (it asks first). |
+
 ## Playing
 
 `Enter` plays and `s` plays from the start. When you stop halfway through a video, the list shows a thin red bar
@@ -251,6 +285,19 @@ where you stopped, and the next `Enter` continues from there. Also, mpv keeps pl
 
 ytwatch gives mpv the controls you know from YouTube (using a custom Lua script). If you prefer mpv's own look
 (or you use uosc), set `controls = "mpv"` in `[mpv]` in the TOML config file.
+
+Subtitles are on by default: English, using YouTube's automatic captions when the video has no written ones. The
+controls show a `CC` button when the video has subtitles, and `j` cycles through them in mpv. To get another language
+(or more than one, in order of preference), or to turn them off:
+
+```toml
+[mpv]
+subtitles = "pt-BR,en"   # "" turns them off
+auto_subtitles = true
+```
+
+The `CC` mark in the list means the video has captions of some language, not that they are in yours. If you are
+reading a video with `CC` and no subtitles show up, see [Troubleshooting](#troubleshooting).
 
 The default quality is `best`, which means the best one **your biggest screen can actually show**. No point in
 downloading 4K pixels for a 1080p monitor, that's just wasted bandwidth (that's how much I care for you and me).
@@ -294,7 +341,6 @@ inseparable twins). It works with sway, i3, Hyprland, niri, bspwm and any other 
 | Hyprland          | `"3"` or `"name:video"`   |
 | bspwm             | `"^2"`                    |
 | X11 with `wmctrl` | a number, starting from 1 |
-| ```               |                           |
 
 ## Links in the description
 
@@ -318,7 +364,7 @@ descriptions!
 ## Watch later
 
 Some people pick videos during the day and watch them when they have time. `w` saves the selected video (or all the
-marked ones) for later, and `w` on a saved video removes it. Saved videos have a ★ before the title. `gl` (as in "go
+marked ones) for later, and `w` on a saved video removes it. Saved videos have a ★ before the title and are drawn in their own color (`saved` in the theme). `gl` (as in "go
 later") or `ytwatch later` opens the list, newest first. To save a video a friend sent you, paste the link in the search
 line, press `Enter` and then `w` on it.
 
@@ -436,7 +482,8 @@ read while the video's info is still there.
 
 They behave like everything else in ytwatch: `j` and `k` move, `Enter` folds the replies, `/` finds text (yes, it
 works in the comments too, by author or by text), and a comment that is too long for your window scrolls inside
-itself, so you can read the whole rant. The verified mark is there too, so you know who is who.
+itself, so you can read the whole rant. The verified mark is there too, so you know who is who. A thread shows up to 5
+replies, answers to replies included, in the order YouTube gives them.
 
 The comments own the keyboard, so nothing can change the list under them. Commands that only change how ytwatch looks or
 act on the video you are reading about still work: `t` (theme), `m` (mouse), `a` (audio only), `Q` (quality), `D`
@@ -494,7 +541,7 @@ quality = "best"              # best (up to what your biggest screen shows), 216
 [mpv]
 workspace = ""                # move mpv windows here; empty: leave them where the WM puts them
 args = []                     # extra mpv arguments, for example ["--volume=60"] or ["--keep-open=no"]
-cookies_from_browser = ""     # for example "firefox"; read see Cookies in the README
+cookies_from_browser = ""     # for example "firefox"; see Cookies in Troubleshooting
 controls = "ytwatch"          # "ytwatch": controls like YouTube's; "mpv": keep mpv's own (or your uosc)
 subtitles = "en"              # languages in order of preference, as YouTube names them: "en,pt-BR"; empty: none (j cycles in mpv)
 auto_subtitles = true         # also use YouTube's automatic captions for those languages
@@ -537,7 +584,7 @@ resume = true                 # remember where you stopped in each video (needs 
 notify = true                 # a desktop notification (notify-send) when R finds new videos
 
 [later]
-remove_watched = true        # a saved video leaves the list when you watch it to the end (needs resume = true)
+remove_watched = true         # a saved video leaves the list when you watch it to the end (needs resume = true)
 
 [ui]
 animations = "full"           # full, minimal (only progress) or off
@@ -581,8 +628,34 @@ tries to avoid. Use a browser profile with a separate or throwaway account.
 </details>
 
 <details>
-<summary>Boxes after channel names</summary>
-Verified and artist channels get a Nerd Font glyph. Use a [Nerd Font](https://www.nerdfonts.com) in your terminal to see it.
+<summary>The video has CC but no subtitles show up</summary>
+`CC` only says the video has captions of some language. ytwatch shows the ones in `subtitles` under `[mpv]` (English by
+default), so set your language there, for example `subtitles = "pt-BR,en"`. Automatic captions need
+`auto_subtitles = true`, which is the default. For videos with only automatic captions, YouTube sends a translated copy
+(`en`) that it often refuses to serve (HTTP 429), and the real one (`en-orig`). ytwatch prefers the real one when the
+controls are `ytwatch`. With `controls = "mpv"`, press `j` in mpv to try another track. `ytwatch transcript LINK`
+shows which language it found.
+
+</details>
+
+<details>
+<summary>No notification when new videos arrive</summary>
+It needs `notify-send` (the `libnotify` package) and a notification daemon such as dunst, mako or swaync, and only `R` in
+the subscriptions list sends one. `[subs] notify = false` turns it off. The text only has counts, never titles.
+
+</details>
+
+<details>
+<summary>Some emoji or characters are missing in titles</summary>
+A terminal and ytwatch can disagree about how wide a character is, and one wrong width moves the whole screen. So
+ytwatch removes the ones it knows are risky: joined and skin-tone emoji, the keycap around a digit (1️⃣ shows as 1), and
+a few symbols. If you find one that still breaks the screen, please open an issue with the title.
+
+</details>
+
+<details>
+<summary>Boxes after channel names, or instead of the RSS icon</summary>
+Verified and artist channels, and the RSS mark of followed channels, are Nerd Font glyphs. Use a [Nerd Font](https://www.nerdfonts.com) in your terminal to see them.
 
 </details>
 
@@ -648,8 +721,27 @@ problem with algorithms and feeds.
 
 <details>
 <summary>Can I fully replace youtube.com with it?</summary>
-If you're not a content creator, pretty much yes. You can search, watch, read the comments, follow live chats and
-download. What is missing (accounts, subscriptions, posting, likes, a watch-later list) is missing on purpose.
+If you're not a content creator, pretty much yes. You can search, watch, read the comments, follow live chats,
+download, follow channels through their RSS feeds and keep a Watch later list. What is missing (your account, your
+account's recommendations, posting, likes) is missing on purpose. Your subscriptions, history and saved videos are local
+files, never synced with YouTube.
+
+</details>
+
+<details>
+<summary>Can I log in with my Google account?</summary>
+No, and it is a decision, not a gap. A login would mean ytwatch keeping a secret that opens your whole Google account,
+syncing would need private YouTube APIs that break and can get accounts flagged, and the point of ytwatch is that
+nothing about you shapes what it shows. The one exception is `cookies_from_browser`, which lends yt-dlp the cookies of
+a browser you already use, mostly to get past the "not a bot" check. See [Troubleshooting](#troubleshooting).
+
+</details>
+
+<details>
+<summary>Does it play members-only videos?</summary>
+It should, if the browser in `cookies_from_browser` is logged in to an account that is a paying member of that channel
+(playing and downloading use the cookies, but searching and channel lists do not, so open the video by its link). I have
+not tested it. Without a membership nothing opens them, and ytwatch does not try to get around that.
 
 </details>
 
