@@ -2577,8 +2577,7 @@ func (m *Model) prefetchStreams() tea.Cmd {
 
 // detailTargets lists the rows that need a detail lookup: the selected row,
 // then the rows around it, below first. Rows that have details or were asked
-// for already are left out. A playlist is looked up only when it is selected,
-// because that costs a yt-dlp run.
+// for already are left out.
 func (m *Model) detailTargets() []media.Video {
 	var targets []media.Video
 
@@ -2589,7 +2588,7 @@ func (m *Model) detailTargets() []media.Video {
 		}
 
 		v := m.items[index]
-		if v.Detailed || m.detailsAsked[v.ID] || v.IsChannel() || (offset != 0 && v.IsPlaylist()) {
+		if v.Detailed || m.detailsAsked[v.ID] || v.IsChannel() {
 			return
 		}
 

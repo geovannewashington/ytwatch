@@ -1245,18 +1245,17 @@ func TestDetailTargetsAreTheSelectedRowThenItsNeighbors(t *testing.T) {
 	}
 }
 
-func TestDetailTargetsLookUpOnlyTheSelectedPlaylist(t *testing.T) {
+func TestDetailTargetsIncludeNeighborPlaylists(t *testing.T) {
 	m := detailModel(6, 2)
 	for _, i := range []int{1, 2, 3} {
 		m.items[i].WebpageURL = "https://www.youtube.com/playlist?list=PL12345678"
 	}
 
 	got := detailTargetIDs(m)
-	if !strings.Contains(got, "vid00002") {
-		t.Errorf("the selected playlist should be looked up, got %s", got)
-	}
-	if strings.Contains(got, "vid00001") || strings.Contains(got, "vid00003") {
-		t.Errorf("neighbor playlists cost a yt-dlp run each and must wait, got %s", got)
+	for _, id := range []string{"vid00001", "vid00002", "vid00003"} {
+		if !strings.Contains(got, id) {
+			t.Errorf("playlist %s should be looked up before it is selected, got %s", id, got)
+		}
 	}
 }
 
