@@ -1036,12 +1036,17 @@ func fetchGroup(
 			"--socket-timeout", "6", "--extractor-retries", "1", "--retries", "1",
 		}
 	}
-	// Only metadata is wanted, not streams, so the player scripts are skipped.
-	// The fields used are the same without them, and each lookup takes about
-	// half the time and CPU. A playlist lookup does not use the player.
+	// Only metadata is wanted, not streams, so the player script is skipped. The
+	// fields used are the same without it, and each lookup takes about half the
+	// time and CPU. A playlist lookup does not use the player.
+	//
+	// "configs" is never skipped, and the client is the default one: with
+	// player_skip=configs, or with player_client=web, yt-dlp 2026.12.06 fails
+	// with "cannot access local variable 'new_player_ytcfg'", and every video
+	// whose watch page ytwatch cannot read gets no details at all.
 	var youtubeArgs []string
 	if !playlist {
-		youtubeArgs = []string{"player_skip=js,configs", "player_client=web"}
+		youtubeArgs = []string{"player_skip=js", "player_client=default"}
 	}
 	args = append(loc.YtDlpArgs(youtubeArgs...), args...)
 
