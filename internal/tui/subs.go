@@ -114,7 +114,7 @@ func (m *Model) subCards() []media.Video {
 		}
 		cards = append(cards, media.Video{
 			ID: s.ID, Title: name, WebpageURL: channelAddress(s.ID), URL: channelAddress(s.ID),
-			FeedCard: true, FeedNew: s.NewCount(), FeedLast: s.Latest(),
+			FeedCard: true, FeedNew: s.NewCount(), FeedLast: s.Latest(), FeedNoShorts: s.HideShorts,
 			UploaderID: s.Handle, SubscriberCount: s.Subscribers,
 			ChannelVerified: s.Verified || s.Artist, ChannelArtist: s.Artist,
 			Thumbnail: s.Avatar, Description: s.Description,
@@ -146,8 +146,9 @@ func (m *Model) subCards() []media.Video {
 // feedVideos are the videos of the feed of a channel, the newest first. The ones
 // that came after the channel was last looked at are marked new.
 func feedVideos(s subs.Sub) []media.Video {
-	videos := make([]media.Video, len(s.Entries))
-	for i, e := range s.Entries {
+	entries := s.Shown()
+	videos := make([]media.Video, len(entries))
+	for i, e := range entries {
 		address := "https://www.youtube.com/watch?v=" + e.ID
 		if e.Short {
 			address = "https://www.youtube.com/shorts/" + e.ID
@@ -516,10 +517,92 @@ func (m *Model) rememberChannelPage(id string, msg channelDescMsg) {
 // every channel result has: when its newest video came out.
 func feedFacts(v media.Video, now time.Time) []string {
 	if v.FeedLast <= 0 {
-		return []string{"no videos loaded yet · R refreshes"}
+		facts := []string{"no videos loaded yet · R refreshes"}
+		if v.FeedNoShorts {
+			facts = append(facts, "Shorts off")
+		}
+
+		return facts
 	}
 
 	age := media.Video{Timestamp: float64(v.FeedLast)}.AgeText(now)
+	facts := []string{"last video " + age}
+	if v.FeedNoShorts {
+		facts = append(facts, "Shorts off")
+	}
 
-	return []string{"last video " + age}
+	return facts
+}
+
+// toggleHideShorts is x on a followed channel: its Shorts leave the list of its
+// videos and stop counting as new, or come back. It works on a card, and on a
+// video in the list of the channel. A Short that is saved in Watch later stays
+// there.
+func (m *Model) toggleHideShorts() tea.Cmd {
+	v, ok := m.selectedVideo()
+	if !ok {
+		m.status = "No result selected"
+		return nil
+	}
+
+	id := v.ID
+	if !v.FeedCard {
+		id = v.ChannelID
+	}
+	at := subs.Find(m.follows, id)
+	if at < 0 {
+		m.status = "x works on followed channels" + noteMark + "S follows the channel of a video"
+		return nil
+	}
+
+	s := &m.follows[at]
+	s.HideShorts = !s.HideShorts
+	if !m.saveSubs() {
+		s.HideShorts = !s.HideShorts
+		return nil
+	}
+
+	name := truncate(clean(s.Name), 40)
+	switch {
+	case m.viewingSubs():
+		m.rebuildSubCards()
+	case s.HideShorts:
+		m.dropShortsFromList(id)
+	}
+
+	if s.HideShorts {
+		m.status = "Shorts hidden" + noteMark + name + " · x shows them again"
+	} else {
+		m.status = "Shorts shown" + noteMark + name + " · open the channel again to list them"
+	}
+
+	return nil
+}
+
+// dropShortsFromList takes the Shorts of channel id out of the list on screen,
+// the way the list of its videos is built without them.
+func (m *Model) dropShortsFromList(id string) {
+	selected := m.selectedID()
+	var items []media.Video
+	for _, v := range m.items {
+		if !(v.IsShort() && v.ChannelID == id) {
+			items = append(items, v)
+		}
+	}
+	if len(items) == len(m.items) || len(items) == 0 {
+		return // a list of only Shorts keeps them until it is opened again
+	}
+
+	m.items = items
+	m.ranks = make([]int, len(items))
+	for i := range m.ranks {
+		m.ranks[i] = i * 10
+	}
+	m.selected = min(m.selected, len(items)-1)
+	for i, v := range items {
+		if v.ID == selected {
+			m.selected = i
+		}
+	}
+	m.keepSelectionVisible()
 }

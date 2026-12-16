@@ -202,3 +202,27 @@ func TestSanitizeKeepsOnlyAPlainHTTPSAvatar(t *testing.T) {
 		t.Errorf("only the https avatar stays: %+v", list)
 	}
 }
+
+func TestHiddenShortsAreNotListedNorNew(t *testing.T) {
+	s := Sub{ID: "UCabcdefghijklmnopqrstuv", SeenAt: 100, Entries: []Entry{
+		{ID: "short000001", Published: 300, Short: true},
+		{ID: "video000001", Published: 200},
+		{ID: "video000002", Published: 50},
+	}}
+	if s.NewCount() != 2 || s.Latest() != 300 {
+		t.Fatalf("shown: new %d, latest %d", s.NewCount(), s.Latest())
+	}
+
+	s.HideShorts = true
+	if got := s.Shown(); len(got) != 2 || got[0].ID != "video000001" {
+		t.Fatalf("Shown = %+v", got)
+	}
+	if s.NewCount() != 1 || s.Latest() != 200 {
+		t.Fatalf("hidden: new %d, latest %d", s.NewCount(), s.Latest())
+	}
+
+	s.MarkSeen()
+	if s.SeenAt != 300 {
+		t.Fatalf("SeenAt = %d, a hidden Short counts as seen", s.SeenAt)
+	}
+}

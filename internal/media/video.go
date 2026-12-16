@@ -53,6 +53,8 @@ type Video struct {
 	FeedCard bool  `json:"-"`
 	FeedNew  int   `json:"-"`
 	FeedLast int64 `json:"-"`
+	// FeedNoShorts is set on a card whose Shorts are hidden.
+	FeedNoShorts bool `json:"-"`
 	// SubscriberCount is the number of subscribers, in a channel result.
 	SubscriberCount   int64   `json:"channel_follower_count"`
 	Duration          float64 `json:"duration"`

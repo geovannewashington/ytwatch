@@ -429,6 +429,9 @@ Following channels works like a feed reader, such as newsraft.
 - `R` refreshes their feeds.
 - `Enter` on a card lists the latest videos of the channel, the new ones marked, and counts as looking at it.
 - `A` marks all the channels as seen.
+- `x` hides the Shorts of a followed channel, or shows them again. It works on a card and on a video of the channel.
+  Hidden Shorts are not listed and do not count as new, so a channel that posts many of them stops filling your feed.
+  Other channels are not changed, and `hide = ["shorts"]` under `[search]` still hides them everywhere.
 
 The cards are the same as the ones of a channel search: the @handle, the subscribers, the verified or artist mark and
 the description. Every card has an RSS icon and an `RSS` badge, because that is what a subscription is here. A channel

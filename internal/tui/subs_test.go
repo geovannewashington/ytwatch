@@ -367,3 +367,28 @@ func TestNewVideosHaveTheirOwnBadgeBesideTheKindBadge(t *testing.T) {
 		t.Error("nothing new, no badge")
 	}
 }
+
+func TestXHidesTheShortsOfAFollowedChannelOnItsCard(t *testing.T) {
+	m := New("")
+	m.width, m.height = 120, 40
+	m.followsPath = filepath.Join(t.TempDir(), "subs.json")
+	m.follows = []subs.Sub{{ID: "UCabcdefghijklmnopqrstuv", Name: "A", Entries: []subs.Entry{
+		{ID: "short000001", Published: 300, Short: true},
+		{ID: "video000001", Published: 200},
+	}}}
+	m.items = m.subCards()
+	m.searchMode = false
+
+	typeKey(m, "x")
+	if !m.follows[0].HideShorts || !m.items[0].FeedNoShorts || m.items[0].FeedLast != 200 {
+		t.Fatalf("hidden: %+v, card %+v", m.follows[0], m.items[0])
+	}
+	if got := feedVideos(m.follows[0]); len(got) != 1 || got[0].IsShort() {
+		t.Fatalf("feed = %+v", got)
+	}
+
+	typeKey(m, "x")
+	if m.follows[0].HideShorts || len(feedVideos(m.follows[0])) != 2 {
+		t.Fatal("x did not show the Shorts again")
+	}
+}

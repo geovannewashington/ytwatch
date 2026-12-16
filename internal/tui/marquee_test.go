@@ -73,7 +73,7 @@ func TestALongTitleScrollsAFewTimesAndThenRestsUntilTheSelectionChanges(t *testi
 	if got := m.marqueeText(m.items[0].Title, 30); got != truncate(m.items[0].Title, 30) {
 		t.Errorf("a title at rest shows its start, got %q", got)
 	}
-	if _, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'x'}}); cmd != nil {
+	if _, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'z'}}); cmd != nil {
 		t.Error("nothing should tick while the title rests")
 	}
 

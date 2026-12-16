@@ -2257,6 +2257,9 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 	case "R":
 		return m.refreshSubs()
 
+	case "x":
+		return m.toggleHideShorts()
+
 	case "A":
 		m.markAllSeen()
 
@@ -3589,7 +3592,11 @@ func (m *Model) keyHints() string {
 	case !hasSelection:
 		extras = []string{"f filters", "gh history", "gl later", "gf follows"}
 	case v.FeedCard:
-		extras = []string{"S unfollow", "R refresh", "A mark seen"}
+		shorts := "x hide shorts"
+		if v.FeedNoShorts {
+			shorts = "x show shorts"
+		}
+		extras = []string{"S unfollow", "R refresh", shorts, "A mark seen"}
 	case v.IsChannel():
 		extras = []string{"S follow", "c channel"}
 	case v.IsPlaylist():
@@ -3879,6 +3886,11 @@ func (m *Model) renderResultRows(width, height int) string {
 				style = metaStyle
 			}
 			badge = style.Render(label)
+		}
+		// A channel whose Shorts are hidden says so in the row: the Short badge,
+		// crossed out.
+		if v.FeedCard && v.FeedNoShorts {
+			badge = shortBadgeStyle.Strikethrough(true).Render("⚡ SHORT") + " " + badge
 		}
 		if mark := newBadge(v); mark != "" {
 			badge = strings.TrimSpace(newStyle.Bold(true).Render(mark) + " " + badge)
@@ -4655,6 +4667,7 @@ func helpRows() []helpRow {
 		{"KEEP", "w", "Save for later / remove", 2},
 		{"KEEP", "T  Y", "Save / copy the transcript", 3},
 		{"KEEP", "S", "Follow a channel / unfollow", 2},
+		{"KEEP", "x", "Hide Shorts of a channel", 3},
 		{"KEEP", "c", "Open the channel of a video", 2},
 		{"KEEP", "V  Space", "Select a range / mark one", 3},
 		{"KEEP", "gh", "History", 3},

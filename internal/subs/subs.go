@@ -68,6 +68,10 @@ type Sub struct {
 	// text, so the card has them at once instead of after the page is read.
 	Avatar      string `json:"avatar,omitempty"`
 	Description string `json:"description,omitempty"`
+	// HideShorts keeps the Shorts of this channel out of its list and out of
+	// what counts as new. The feed still has them, so turning it off brings
+	// them back.
+	HideShorts bool `json:"hide_shorts,omitempty"`
 	// SeenAt is the publish time of the newest video that the user has seen. The
 	// videos that are newer are the new ones.
 	SeenAt int64 `json:"seen_at"`
@@ -84,7 +88,7 @@ type Sub struct {
 // NewCount is how many videos of the feed are newer than what was seen.
 func (s Sub) NewCount() int {
 	n := 0
-	for _, e := range s.Entries {
+	for _, e := range s.Shown() {
 		if e.Published > s.SeenAt {
 			n++
 		}
@@ -93,18 +97,38 @@ func (s Sub) NewCount() int {
 	return n
 }
 
-// Latest is when the newest video of the feed was published, or 0.
-func (s Sub) Latest() int64 {
-	if len(s.Entries) == 0 {
-		return 0
+// Shown is the videos of the feed that are listed: all of them, or without the
+// Shorts when HideShorts is on.
+func (s Sub) Shown() []Entry {
+	if !s.HideShorts {
+		return s.Entries
 	}
 
-	return s.Entries[0].Published
+	var shown []Entry
+	for _, e := range s.Entries {
+		if !e.Short {
+			shown = append(shown, e)
+		}
+	}
+
+	return shown
 }
 
-// MarkSeen sets the channel as looked at: no video is new any more.
+// Latest is when the newest listed video of the feed was published, or 0.
+func (s Sub) Latest() int64 {
+	if shown := s.Shown(); len(shown) > 0 {
+		return shown[0].Published
+	}
+
+	return 0
+}
+
+// MarkSeen sets the channel as looked at: no video is new any more. A hidden
+// Short is seen too, so it is not new if the Shorts come back.
 func (s *Sub) MarkSeen() {
-	s.SeenAt = max(s.SeenAt, s.Latest())
+	if len(s.Entries) > 0 {
+		s.SeenAt = max(s.SeenAt, s.Entries[0].Published)
+	}
 }
 
 // Apply puts the answer of a feed in the channel. The seen time does not move,
