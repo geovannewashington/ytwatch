@@ -46,10 +46,13 @@ func WantsKittyQuery(setting string, getenv func(string) string) bool {
 // ResolveOutput turns the [preview] output setting into a mode. "auto" (or
 // empty) picks the kitty renderer when the terminal answered the query and the
 // environment names kitty or Ghostty, else ueberzugpp when it is installed,
-// else half-blocks. ueberzugpp's own output follows the session: Wayland gets
-// the wayland layer, an X11 session gets x11, and without a display server
-// (a Linux console or SSH) ueberzugpp is left to pick a terminal protocol such
-// as sixel.
+// else half-blocks. Over SSH ueberzugpp is not tried: it draws on the machine
+// it runs on, or guesses a terminal protocol that the terminal at the other end
+// may not have, and then nothing shows. Half-blocks work in any terminal; the
+// setting "ueberzugpp" still forces it. ueberzugpp's own output follows the
+// session: Wayland gets the wayland layer, an X11 session gets x11, and without
+// a display server (a Linux console) ueberzugpp is left to pick a terminal
+// protocol such as sixel.
 func ResolveOutput(setting string, getenv func(string) string, kittyDetected, ueberzugInstalled bool) Output {
 	switch s := strings.ToLower(strings.TrimSpace(setting)); s {
 	case "off":
@@ -64,6 +67,8 @@ func ResolveOutput(setting string, getenv func(string) string, kittyDetected, ue
 		switch {
 		case kittyDetected && KittyHint(getenv):
 			return Output{Mode: ModeKitty, Reason: "the terminal answered the kitty graphics query"}
+		case overSSH(getenv):
+			return Output{Mode: ModeHalfBlocks, Reason: "an SSH session without kitty graphics"}
 		case ueberzugInstalled:
 			return Output{Mode: ModeUeberzug, Ueberzug: sessionOutput(getenv), Reason: "ueberzugpp is installed"}
 		}
@@ -71,6 +76,11 @@ func ResolveOutput(setting string, getenv func(string) string, kittyDetected, ue
 	default:
 		return Output{Mode: ModeUeberzug, Ueberzug: s, Reason: "set in config.toml"}
 	}
+}
+
+// overSSH reports whether ytwatch runs in an SSH session. sshd sets these.
+func overSSH(getenv func(string) string) bool {
+	return getenv("SSH_CONNECTION") != "" || getenv("SSH_TTY") != ""
 }
 
 func sessionOutput(getenv func(string) string) string {

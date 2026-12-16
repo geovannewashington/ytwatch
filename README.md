@@ -567,7 +567,7 @@ output = "auto"               # auto, off, kitty, halfblocks, ueberzugpp, x11, w
 hide_on_blur = true           # ueberzugpp: hide the image while the terminal has no focus
 cache_max_age_days = 7        # downloaded thumbnails are deleted after this many days...
 cache_max_size_mb = 100       # ...and the oldest go first when the folder is bigger than this
-# auto: kitty in kitty and Ghostty, else ueberzugpp if installed, else halfblocks
+# auto: kitty in kitty and Ghostty, else ueberzugpp if installed (not over SSH), else halfblocks
 
 [search]
 language = "en"               # a code such as en, pt-BR or ja; empty: YouTube decides
