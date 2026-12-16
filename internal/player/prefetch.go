@@ -103,10 +103,14 @@ func lookupArgs(cfg config.Config, opts Options) []string {
 	return args
 }
 
+const lookupVersion = "captions-3\x00"
+
 // lookupKey names the settings of a lookup, so an answer is only used for a
 // playback that asks for the same.
 func lookupKey(cfg config.Config, opts Options) string {
-	sum := sha256.Sum256([]byte(strings.Join(lookupArgs(cfg, opts), "\x00")))
+	// lookupVersion changes when what is saved in a lookup changes (the cleaned
+	// captions and their names), so an older file is not used.
+	sum := sha256.Sum256([]byte(lookupVersion + strings.Join(lookupArgs(cfg, opts), "\x00")))
 
 	return hex.EncodeToString(sum[:6])
 }
@@ -154,6 +158,8 @@ func Prefetch(ctx context.Context, v media.Video, cfg config.Config, opts Option
 	if err := cmd.Wait(); err != nil {
 		return err
 	}
+	tmp.Close()
+	cleanLookup(ctx, part) // the automatic captions roll: mpv gets them clean
 
 	if err := os.Rename(part, file); err != nil {
 		return err
