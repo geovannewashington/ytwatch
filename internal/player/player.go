@@ -319,6 +319,11 @@ func captionLanguages(languages string) []string {
 // 2.5 GB after two hours. Without that cache the memory stays flat, and seeking
 // back still works: mpv asks YouTube for the part again. The args of the config
 // come later, so "--demuxer-seekable-cache=auto" there turns it back on.
+// hwdecArgs turns on hardware decoding, which keeps mpv's memory much lower.
+// "auto-safe" only uses decoders mpv trusts and falls back to software, so it
+// is safe without a GPU. cfg.MPV.Args comes later and can override it.
+func hwdecArgs() []string { return []string{"--hwdec=auto-safe"} }
+
 func liveArgs(videos []media.Video) []string {
 	for _, v := range videos {
 		if v.IsCurrentlyLive() {
@@ -447,6 +452,7 @@ func Start(videos []media.Video, cfg config.Config, opts Options) (*Process, err
 	args = append(args, subtitleArgs(cfg.MPV)...)
 	args = append(args, resumeArgs(opts)...)
 	args = append(args, liveArgs(videos)...)
+	args = append(args, hwdecArgs()...)
 
 	// The control socket and the files of the controls are in a folder only the
 	// user can open: whoever can write to mpv's socket can make mpv run

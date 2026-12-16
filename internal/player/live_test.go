@@ -21,3 +21,9 @@ func TestALiveStreamKeepsNoSeekableCache(t *testing.T) {
 		t.Errorf("a video that is not live: %v", got)
 	}
 }
+
+func TestHardwareDecodingIsSafeAndOnByDefault(t *testing.T) {
+	if got := hwdecArgs(); !slices.Equal(got, []string{"--hwdec=auto-safe"}) {
+		t.Errorf("got %v", got)
+	}
+}
