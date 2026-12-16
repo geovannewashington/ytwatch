@@ -287,7 +287,7 @@ ytwatch gives mpv the controls you know from YouTube (using a custom Lua script)
 (or you use uosc), set `controls = "mpv"` in `[mpv]` in the TOML config file.
 
 Subtitles are on by default: English, using YouTube's automatic captions when the video has no written ones. The
-controls show a `CC` button when the video has subtitles, and `j` cycles through them in mpv. To get another language
+controls show a `CC` button when the video has subtitles: click it to pick a track from the list, or "Off". As on YouTube, the track in the spoken language is "(Original)" and any other automatic track is "(auto-generated)". In the list of languages, type a letter to jump to it, or use the arrow keys, Page Up, Page Down, Home and End, or the mouse wheel. Esc closes the menu. The last row, "Translate auto-generated", lists the languages YouTube translates them into. A translation takes a few seconds, and it needs `cookies_from_browser` under `[mpv]`, as YouTube refuses it without cookies. `j` also cycles through the tracks in mpv. To get another language
 (or more than one, in order of preference), or to turn them off:
 
 ```toml

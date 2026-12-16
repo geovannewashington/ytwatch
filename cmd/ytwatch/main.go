@@ -62,6 +62,16 @@ func main() {
 		os.Exit(runUpdate(args[1:], versionString(), os.Stdout, os.Stderr))
 	}
 
+	// "ytwatch --captions ID LANG" is run by the controls of mpv.
+	if isCaptionsCommand(args) {
+		cfg, err := config.Load()
+		if err != nil {
+			cfg = config.Default()
+		}
+
+		os.Exit(runCaptions(args, cfg, os.Stdout, os.Stderr))
+	}
+
 	// "ytwatch transcript LINK" prints the text of the video and exits.
 	if isTranscriptCommand(args) {
 		cfg, err := config.Load()

@@ -1,6 +1,7 @@
 package mpvui
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/binary"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -399,5 +401,336 @@ func TestTheScriptFindsTheLivePictureByTheTimeBehindTheLiveEdge(t *testing.T) {
 	left := hover(60)
 	if left < frame-14 || left > frame-10 {
 		t.Errorf("left end: frame %d, want about %d", left, frame-13)
+	}
+}
+
+func TestTheCCButtonOpensAMenuOfTheSubtitleTracks(t *testing.T) {
+	mpv, err := exec.LookPath("mpv")
+	if err != nil {
+		t.Skip("mpv is not installed")
+	}
+
+	dir := privateDir(t)
+	if err := os.WriteFile(filepath.Join(dir, "ytwatch-ui.lua"), script, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"--no-config", "--ao=null", "--vo=null", "--osc=no", "--pause", "--msg-level=all=error"}
+	for _, name := range []string{"english.srt", "portuguese.srt"} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("1\n00:00:01,000 --> 00:00:02,000\nHi\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		args = append(args, "--sub-file="+path)
+	}
+	media := filepath.Join(dir, "sixty.wav")
+	if err := os.WriteFile(media, silence(60), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	socket := filepath.Join(dir, "s.sock")
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, mpv, append(args,
+		"--input-ipc-server="+socket,
+		"--script="+filepath.Join(dir, "ytwatch-ui.lua"),
+		"--script-opts=ytwatch-ui-size=1280x720,ytwatch-ui-dump="+filepath.Join(dir, "frame.ass"),
+		media)...)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cancel(); _ = cmd.Wait() }()
+
+	var conn net.Conn
+	for deadline := time.Now().Add(5 * time.Second); conn == nil; time.Sleep(20 * time.Millisecond) {
+		if conn, _ = net.Dial("unix", socket); conn == nil && time.Now().After(deadline) {
+			t.Fatal("mpv did not open its socket")
+		}
+	}
+	defer conn.Close()
+	reader := bufio.NewReader(conn)
+
+	send := func(command ...any) {
+		t.Helper()
+		line, _ := json.Marshal(map[string]any{"command": command})
+		if _, err := conn.Write(append(line, '\n')); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// click moves the mouse and waits a little, as a real mouse does, so that the
+	// script knows where the mouse is when the button goes down.
+	click := func(x, y int) {
+		t.Helper()
+		send("mouse", x, y)
+		time.Sleep(200 * time.Millisecond)
+		send("mouse", x, y, 0, "single")
+	}
+	waitFor := func(what, want string) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			if drawn, _ := os.ReadFile(filepath.Join(dir, "frame.ass")); strings.Contains(string(drawn), want) {
+				return
+			} else if time.Now().After(deadline) {
+				t.Fatalf("%s: %q was not drawn:\n%s", what, want, drawn)
+			}
+		}
+	}
+	property := func(name string) string {
+		t.Helper()
+		send("get_property", name)
+		for range 50 {
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				t.Fatal(err)
+			}
+			var reply struct {
+				Data  any    `json:"data"`
+				Error string `json:"error"`
+				Event string `json:"event"`
+			}
+			if json.Unmarshal([]byte(line), &reply) == nil && reply.Event == "" && reply.Error != "" {
+				return fmt.Sprint(reply.Data)
+			}
+		}
+		t.Fatal("no answer for " + name)
+
+		return ""
+	}
+	sid := func() string { return property("sid") }
+
+	waitFor("controls", "/ 1:00")
+	click(1208, 696) // the CC button
+	waitFor("menu", "portuguese.srt")
+	waitFor("menu", "Off")
+
+	// The keys of mpv work with the list of tracks open: m still mutes.
+	send("keypress", "m")
+	for deadline := time.Now().Add(3 * time.Second); property("mute") != "true"; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("m did not mute while the menu was open")
+		}
+	}
+
+	// The menu has Off, then the tracks, 30 pixels each, ending at 644.
+	click(1180, 620) // the third row: the second track
+	for deadline := time.Now().Add(3 * time.Second); sid() != "2"; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("sid = %s, want 2", sid())
+		}
+	}
+
+	click(1208, 696)
+	waitFor("menu again", "portuguese.srt")
+	click(1180, 560) // the first row: Off
+	for deadline := time.Now().Add(3 * time.Second); sid() != "false"; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("sid = %s, want off", sid())
+		}
+	}
+}
+
+func TestTheMenuTranslatesTheAutomaticCaptionsWhenALanguageIsPicked(t *testing.T) {
+	mpv, err := exec.LookPath("mpv")
+	if err != nil {
+		t.Skip("mpv is not installed")
+	}
+
+	dir := privateDir(t)
+	if err := os.WriteFile(filepath.Join(dir, "ytwatch-ui.lua"), script, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A stand-in for "ytwatch --captions ID LANG", in a folder with a space in its
+	// name, as the path of a real one may have.
+	exeDir := filepath.Join(dir, "my bin")
+	if err := os.Mkdir(exeDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(exeDir, "fake-ytwatch")
+	data, _ := json.Marshal(map[string]any{"id": "abcdefghijk", "exe": exe, "translations": [][2]string{{"pt", "Portuguese"}}})
+	if err := os.WriteFile(filepath.Join(dir, "ytwatch-ui.json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fake := "#!/bin/sh\n[ \"$1 $2 $3\" = \"--captions abcdefghijk pt\" ] || exit 3\nprintf '1\\n00:00:01,000 --> 00:00:02,000\\nOla\\n'\n"
+	if err := os.WriteFile(exe, []byte(fake), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	args := []string{"--no-config", "--ao=null", "--vo=null", "--osc=no", "--pause", "--msg-level=all=error"}
+	for _, name := range []string{"german.srt", "portuguese.srt"} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("1\n00:00:01,000 --> 00:00:02,000\nHi\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		args = append(args, "--sub-file="+path)
+	}
+	media := filepath.Join(dir, "sixty.wav")
+	if err := os.WriteFile(media, silence(60), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	socket := filepath.Join(dir, "s.sock")
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, mpv, append(args,
+		"--input-ipc-server="+socket,
+		"--script="+filepath.Join(dir, "ytwatch-ui.lua"),
+		"--script-opts=ytwatch-ui-data="+filepath.Join(dir, "ytwatch-ui.json")+
+			",ytwatch-ui-size=1280x720,ytwatch-ui-dump="+filepath.Join(dir, "frame.ass"),
+		media)...)
+	var output bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &output, &output
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cancel(); _ = cmd.Wait() }()
+
+	var conn net.Conn
+	for deadline := time.Now().Add(5 * time.Second); conn == nil; time.Sleep(20 * time.Millisecond) {
+		if conn, _ = net.Dial("unix", socket); conn == nil && time.Now().After(deadline) {
+			t.Fatal("mpv did not open its socket")
+		}
+	}
+	defer conn.Close()
+	reader := bufio.NewReader(conn)
+
+	send := func(command ...any) {
+		t.Helper()
+		line, _ := json.Marshal(map[string]any{"command": command})
+		if _, err := conn.Write(append(line, '\n')); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click := func(x, y int) {
+		t.Helper()
+		send("mouse", x, y)
+		time.Sleep(200 * time.Millisecond)
+		send("mouse", x, y, 0, "single")
+	}
+	waitFor := func(want string) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			if drawn, _ := os.ReadFile(filepath.Join(dir, "frame.ass")); strings.Contains(string(drawn), want) {
+				return
+			} else if time.Now().After(deadline) {
+				t.Fatalf("%q was not drawn:\n%s", want, drawn)
+			}
+		}
+	}
+	titles := func() string {
+		t.Helper()
+		send("get_property", "track-list")
+		for range 50 {
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				t.Fatal(err)
+			}
+			var reply struct {
+				Data  []map[string]any `json:"data"`
+				Error string           `json:"error"`
+				Event string           `json:"event"`
+			}
+			if json.Unmarshal([]byte(line), &reply) == nil && reply.Event == "" && reply.Error != "" {
+				var names []string
+				for _, track := range reply.Data {
+					if track["type"] == "sub" {
+						names = append(names, fmt.Sprint(track["title"]))
+					}
+				}
+				return strings.Join(names, "|")
+			}
+		}
+		t.Fatal("no answer for track-list")
+
+		return ""
+	}
+
+	waitFor("/ 1:00")
+	// The track of a cleaned lookup has no address that says it is automatic, only
+	// the words of its name: "(Original)" for the speech (see package player,
+	// cleanLookup).
+	send("sub-add", filepath.Join(dir, "german.srt"), "auto", "German (Original)", "de")
+	time.Sleep(300 * time.Millisecond)
+	click(1208, 696) // CC
+	waitFor("German (Original)")
+	waitFor("Translate auto-generated")
+	click(1180, 620) // the row that opens the languages
+	waitFor("Translate to")
+	// The keys of the list: a letter, the arrows and Esc-less scrolling must not fail.
+	for _, key := range []string{"z", "DOWN", "UP", "PGDWN", "HOME"} {
+		send("keypress", key)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if strings.Contains(output.String(), "Lua error") {
+		t.Fatalf("a key of the list failed:\n%s", output.String())
+	}
+	click(1180, 590) // Portuguese, under the rows that go back and up
+	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(titles(), "Portuguese (translated)"); time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			drawn, _ := os.ReadFile(filepath.Join(dir, "frame.ass"))
+			t.Fatalf("the translation was not added: %s\n%s\n%s", titles(), output.String(), regexp.MustCompile(`(?m)^.*(Could|Translat).*$`).FindAllString(string(drawn), -1))
+		}
+	}
+}
+
+func TestTheMenuListsTheSpeechOfAutomaticCaptionsOnce(t *testing.T) {
+	mpv, err := exec.LookPath("mpv")
+	if err != nil {
+		t.Skip("mpv is not installed")
+	}
+
+	dir := privateDir(t)
+	if err := os.WriteFile(filepath.Join(dir, "ytwatch-ui.lua"), script, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a-kind=asr.srt", "b-kind=asr.srt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("1\n00:00:01,000 --> 00:00:02,000\nHi\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	media := filepath.Join(dir, "sixty.wav")
+	if err := os.WriteFile(media, silence(60), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	socket := filepath.Join(dir, "s.sock")
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, mpv, "--no-config", "--ao=null", "--vo=null", "--osc=no", "--pause", "--msg-level=all=error",
+		"--input-ipc-server="+socket, "--script="+filepath.Join(dir, "ytwatch-ui.lua"),
+		"--script-opts=ytwatch-ui-size=1280x720,ytwatch-ui-dump="+filepath.Join(dir, "frame.ass"), media)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cancel(); _ = cmd.Wait() }()
+
+	var conn net.Conn
+	for deadline := time.Now().Add(5 * time.Second); conn == nil; time.Sleep(20 * time.Millisecond) {
+		if conn, _ = net.Dial("unix", socket); conn == nil && time.Now().After(deadline) {
+			t.Fatal("mpv did not open its socket")
+		}
+	}
+	defer conn.Close()
+
+	send := func(command ...any) {
+		line, _ := json.Marshal(map[string]any{"command": command})
+		if _, err := conn.Write(append(line, '\n')); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(500 * time.Millisecond)
+	// YouTube lists the speech twice: "fr-orig" and a copy named "fr".
+	send("sub-add", filepath.Join(dir, "a-kind=asr.srt"), "auto", "French (Original)", "fr-orig")
+	send("sub-add", filepath.Join(dir, "b-kind=asr.srt"), "auto", "French (auto-generated)", "fr")
+	time.Sleep(300 * time.Millisecond)
+	send("mouse", 1208, 696)
+	time.Sleep(200 * time.Millisecond)
+	send("mouse", 1208, 696, 0, "single")
+	time.Sleep(1500 * time.Millisecond)
+
+	drawn, _ := os.ReadFile(filepath.Join(dir, "frame.ass"))
+	if got := strings.Count(string(drawn), "French (Original)"); got != 1 {
+		t.Errorf("the speech is listed %d times, want once:\n%s", got, drawn)
+	}
+	if strings.Contains(string(drawn), "French (auto-generated)") {
+		t.Error("the copy of the original is listed too")
 	}
 }

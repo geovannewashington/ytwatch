@@ -12,6 +12,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -31,9 +32,14 @@ const (
 	maxTitle = 200
 )
 
+// videoID is what the ID of a YouTube video looks like.
+var videoID = regexp.MustCompile(`^[A-Za-z0-9_-]{6,20}$`)
+
 // Input is what is known of the video that plays. Everything is optional: with
 // nothing the controls still work, without the graph and the pictures.
 type Input struct {
+	// VideoID is the YouTube ID, which the translation of the captions needs.
+	VideoID  string
 	Title    string
 	Duration time.Duration
 	// Heatmap is the "most replayed" graph, scores from 0 to 1.
@@ -62,10 +68,13 @@ type boardData struct {
 }
 
 type fileData struct {
-	Title      string     `json:"title,omitempty"`
-	Duration   float64    `json:"duration,omitempty"`
-	Heatmap    []float64  `json:"heatmap,omitempty"`
-	Storyboard *boardData `json:"storyboard,omitempty"`
+	ID           string      `json:"id,omitempty"`
+	Exe          string      `json:"exe,omitempty"`
+	Translations [][2]string `json:"translations,omitempty"`
+	Title        string      `json:"title,omitempty"`
+	Duration     float64     `json:"duration,omitempty"`
+	Heatmap      []float64   `json:"heatmap,omitempty"`
+	Storyboard   *boardData  `json:"storyboard,omitempty"`
 }
 
 // Prepare writes the script and the data of the video into dir, which is a
@@ -80,6 +89,17 @@ func Prepare(ctx context.Context, dir string, in Input) (args []string, done <-c
 	}
 
 	data := fileData{Title: cleanTitle(in.Title), Duration: in.Duration.Seconds(), Heatmap: in.Heatmap}
+
+	// The menu can translate the automatic captions when there is a video to ask
+	// for and a ytwatch to ask with: the script runs "ytwatch --captions". The
+	// path goes in the data file, which has no limit on its characters. A ytwatch
+	// that was replaced while it runs has " (deleted)" after its path.
+	if exe, err := os.Executable(); err == nil && videoID.MatchString(in.VideoID) && in.LiveStart.IsZero() {
+		exe = strings.TrimSuffix(exe, " (deleted)")
+		if filepath.IsAbs(exe) {
+			data.ID, data.Exe, data.Translations = in.VideoID, exe, translations
+		}
+	}
 
 	var spec storyboard.Spec
 	var level int

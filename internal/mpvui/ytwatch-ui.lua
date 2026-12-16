@@ -90,6 +90,8 @@ local state = {
     last_move = -100, dragging = false, drag_sent = 0,
     visibility = 0, target = 0,
     hover_bar = false, speed = 1,
+    sub_tracks = {}, sid = false, menu_open = false, menu_mode = "tracks", menu_scroll = 0,
+    notice = nil,
 }
 local SPEEDS = { 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2 }
 -- The end of what mpv has of a live stream is not the live edge. The playlist of
@@ -597,6 +599,237 @@ local function icon_volume(parts, cx, cy, s, level, muted)
     end
 end
 
+-- The subtitle menu: the CC button opens a list of every subtitle track, with
+-- "Off" first. A click on a row picks it, a click anywhere else closes the list.
+-- When the video has automatic captions, a last row opens the list of the
+-- languages YouTube translates them into. A translation is fetched when it is
+-- picked, by "ytwatch --captions", because YouTube refuses it to mpv, which has
+-- no cookies, and the result is added as one more track.
+local MENU_ROWS = 10
+local TRACK_ROWS = 12 -- tracks shown
+local LANG_ROWS = 8 -- languages shown at once
+
+local function can_translate()
+    if type(data.exe) ~= "string" or data.exe == "" or type(data.id) ~= "string" or data.id == "" then return false end
+    if type(data.translations) ~= "table" or #data.translations == 0 then return false end
+    for _, t in ipairs(state.sub_tracks) do
+        if t.auto then return true end
+    end
+    return false
+end
+
+local function menu_entries()
+    local entries = {}
+    if state.menu_mode == "langs" then
+        entries[1] = { label = "<  Translate to   (type a letter, or use the arrow keys)", action = "back" }
+        entries[2] = { label = "^  Up", action = "up" }
+        local first = state.menu_scroll
+        for i = first + 1, math.min(#data.translations, first + LANG_ROWS) do
+            local t = data.translations[i]
+            if type(t) == "table" and type(t[1]) == "string" and type(t[2]) == "string" then
+                entries[#entries + 1] = { label = tostring(t[2]):gsub("[%c]", " "):sub(1, 40), action = "lang", code = t[1] }
+            end
+        end
+        entries[#entries + 1] = { label = "v  Down", action = "down" }
+        return entries
+    end
+
+    entries[1] = { label = "Off", action = "off" }
+    for i = 1, math.min(#state.sub_tracks, TRACK_ROWS) do
+        local t = state.sub_tracks[i]
+        entries[#entries + 1] = { label = t.label, action = "track", id = t.id }
+    end
+    if can_translate() then entries[#entries + 1] = { label = "Translate auto-generated  >", action = "translate" } end
+    return entries
+end
+
+local function menu_layout(l)
+    local entries = menu_entries()
+    local size = 15 * S
+    local widest = 0
+    for _, e in ipairs(entries) do widest = math.max(widest, text_width(e.label, size)) end
+    local m = { entries = entries, size = size, row_h = 30 * S }
+    m.w = clamp(widest + 56 * S, 190 * S, W - 24 * S)
+    m.h = #entries * m.row_h + 12 * S
+    m.x2 = math.min(l.cc_x + 24 * S, W - 12 * S)
+    m.x1 = m.x2 - m.w
+    m.y2 = l.bar_y - 26 * S
+    m.y1 = m.y2 - m.h
+    return m
+end
+
+-- The entry under a point, or nil.
+local function menu_entry_at(x, y, l)
+    if not state.menu_open then return nil end
+    local m = menu_layout(l)
+    if x < m.x1 or x > m.x2 or y < m.y1 + 6 * S or y > m.y2 - 6 * S then return nil end
+    local i = math.floor((y - m.y1 - 6 * S) / m.row_h) + 1
+    return m.entries[i]
+end
+
+local function entry_selected(e)
+    if e.action == "off" then return state.sid == false end
+    return e.action == "track" and e.id == state.sid
+end
+
+local function draw_menu(parts, l)
+    if not state.menu_open then return end
+    local m = menu_layout(l)
+    parts[#parts + 1] = rounded(m.x1, m.y1, m.x2, m.y2, 10 * S, BLACK, 0.85)
+
+    local hovered = menu_entry_at(state.mouse.x, state.mouse.y, l)
+    for i, e in ipairs(m.entries) do
+        local top = m.y1 + 6 * S + (i - 1) * m.row_h
+        local mid = top + m.row_h / 2
+        if hovered == e then
+            parts[#parts + 1] = rect(m.x1 + 6 * S, top, m.x2 - 6 * S, top + m.row_h, WHITE, 0.15)
+        end
+        local selected = entry_selected(e)
+        if selected then parts[#parts + 1] = circle(m.x1 + 20 * S, mid, 4 * S, RED, 1) end
+        parts[#parts + 1] = text(m.x1 + 34 * S, mid, e.label, m.size, WHITE, selected and 1 or 0.85, 4, selected and "\\b1" or "")
+    end
+end
+
+-- A short message over the controls, for a translation that is under way or
+-- failed.
+local function draw_notice(parts, l)
+    if state.notice and now() < state.notice.until_time then
+        pill(parts, W / 2, l.bar_y - 70 * S, state.notice.text, 15 * S, 1)
+    end
+end
+
+local function notify(text_, seconds)
+    state.notice = { text = tostring(text_):gsub("[%c]", " "):sub(1, 120), until_time = now() + seconds }
+    state.last_move = now()
+end
+
+local menu_keys = {} -- names of the key bindings that the open menu holds
+
+local function bind_menu_key(key, handler)
+    local name = "ytwatch-ui-menu-" .. key
+    mp.add_forced_key_binding(key, name, handler, { repeatable = true })
+    menu_keys[#menu_keys + 1] = name
+end
+
+local function unbind_menu_keys()
+    for _, name in ipairs(menu_keys) do mp.remove_key_binding(name) end
+    menu_keys = {}
+end
+
+local function scroll_langs(delta)
+    if state.menu_mode ~= "langs" then return end
+    local most = math.max(0, #data.translations - LANG_ROWS)
+    state.menu_scroll = clamp(state.menu_scroll + delta, 0, most)
+end
+
+-- A letter goes to the first language that starts with it.
+local function jump_to_letter(letter)
+    if state.menu_mode ~= "langs" then return end
+    for i, t in ipairs(data.translations) do
+        if type(t) == "table" and type(t[2]) == "string" and t[2]:sub(1, 1):lower() == letter then
+            state.menu_scroll = clamp(i - 1, 0, math.max(0, #data.translations - LANG_ROWS))
+            return
+        end
+    end
+end
+
+local close_menu
+
+-- Esc closes the menu. It is the only key the menu holds in the list of tracks.
+local function bind_tracks_keys()
+    unbind_menu_keys()
+    bind_menu_key("ESC", function() close_menu() end)
+end
+
+-- In the list of languages the keys scroll it: the arrows, Page Up and Down, Home,
+-- End, the wheel and the letters. They are only held there, so that the keys of mpv
+-- (q, f, m, the volume...) work while the list of tracks is open.
+local function bind_langs_keys()
+    bind_tracks_keys()
+    bind_menu_key("WHEEL_UP", function() scroll_langs(-3) end)
+    bind_menu_key("WHEEL_DOWN", function() scroll_langs(3) end)
+    bind_menu_key("UP", function() scroll_langs(-1) end)
+    bind_menu_key("DOWN", function() scroll_langs(1) end)
+    bind_menu_key("PGUP", function() scroll_langs(-LANG_ROWS + 1) end)
+    bind_menu_key("PGDWN", function() scroll_langs(LANG_ROWS - 1) end)
+    bind_menu_key("HOME", function() scroll_langs(-1000) end)
+    bind_menu_key("END", function() scroll_langs(1000) end)
+    for code = string.byte("a"), string.byte("z") do
+        local letter = string.char(code)
+        bind_menu_key(letter, function() jump_to_letter(letter) end)
+        bind_menu_key(letter:upper(), function() jump_to_letter(letter) end)
+    end
+end
+
+local function show_langs()
+    state.menu_mode, state.menu_scroll = "langs", 0
+    bind_langs_keys()
+end
+
+local function show_tracks()
+    state.menu_mode, state.menu_scroll = "tracks", 0
+    bind_tracks_keys()
+end
+
+function close_menu()
+    state.menu_open = false
+    state.menu_mode, state.menu_scroll = "tracks", 0
+    unbind_menu_keys()
+end
+
+local function open_menu()
+    state.menu_open = true
+    show_tracks()
+end
+
+local translated = {} -- language code -> file of the captions already fetched
+local pending = {}    -- language code -> true while it is being fetched
+
+-- Adds the captions as a track, or selects the track of the same file when it
+-- is there already.
+local function add_translation(code, name, file)
+    local tracks = mp.get_property_native("track-list") or {}
+    for _, track in ipairs(tracks) do
+        if track.type == "sub" and track["external-filename"] == file then
+            mp.set_property_number("sid", track.id)
+            mp.command("set sub-visibility yes")
+            return
+        end
+    end
+    mp.commandv("sub-add", file, "select", name .. " (translated)", code)
+    mp.command("set sub-visibility yes")
+end
+
+local function translate(code, name)
+    if translated[code] then
+        add_translation(code, name, translated[code])
+        return
+    end
+    if pending[code] then return end -- it is on its way
+    pending[code] = true
+    local dir = utils.split_path(opts.data) -- the private folder of ytwatch for this mpv
+    local file = utils.join_path(dir, "translated-" .. code .. ".srt")
+    notify("Translating to " .. name .. "...", 120)
+    mp.command_native_async({
+        name = "subprocess", args = { data.exe, "--captions", data.id, code },
+        capture_stdout = true, capture_stderr = true, playback_only = false,
+    }, function(success, result)
+        pending[code] = nil
+        state.notice = nil
+        if not success or not result or result.status ~= 0 or #(result.stdout or "") == 0 then
+            local why = result and result.stderr and result.stderr:match("([^\n]+)%s*$") or "no answer"
+            notify("Could not translate to " .. name .. ": " .. why, 6)
+            return
+        end
+        local out = io.open(file, "w")
+        if not out then notify("Could not save the translation", 6) return end
+        out:write(result.stdout)
+        out:close()
+        translated[code] = file
+        add_translation(code, name, file)
+    end)
+end
+
 local function icon_cc(parts, cx, cy, s, on)
     local x1, y1, x2, y2 = cx - 0.55 * s, cy - 0.4 * s, cx + 0.55 * s, cy + 0.4 * s
     parts[#parts + 1] = rounded(x1, y1, x2, y2, 0.14 * s, WHITE, on and 1 or 0.75)
@@ -651,7 +884,7 @@ local function draw_controls(parts, l)
     parts[#parts + 1] = text(l.time_x, l.row_y, label, 15 * S, WHITE, 0.92, 4)
 
     icon_speed(parts, l)
-    if state.has_subs then icon_cc(parts, l.cc_x, l.row_y, s, state.sub_visible) end
+    if state.has_subs then icon_cc(parts, l.cc_x, l.row_y, s, state.sub_visible and state.sid ~= false) end
     icon_fullscreen(parts, l.fs_x, l.row_y, s, state.fullscreen)
 end
 
@@ -737,6 +970,8 @@ local function render()
     local peak = draw_heatmap(parts, l, played_x)
     draw_controls(parts, l)
     draw_hover(parts, l, hover_x, peak)
+    draw_menu(parts, l)
+    draw_notice(parts, l)
 
     overlay.res_x, overlay.res_y = W, H
     overlay.data = table.concat(parts, "\n")
@@ -754,7 +989,8 @@ end
 local function update_target()
     local near_controls = state.mouse.hover and state.mouse.y >= 0 and (state.mouse.y >= H - 130 * S or state.mouse.y <= 90 * S)
     local recent = now() - state.last_move < 2.5
-    state.target = (state.paused or state.dragging or recent or near_controls) and 1 or 0
+    state.target = (state.paused or state.dragging or recent or near_controls or state.menu_open
+        or (state.notice ~= nil and now() < state.notice.until_time)) and 1 or 0
 end
 
 local function tick()
@@ -824,6 +1060,7 @@ mp.observe_property("mute", "bool", function(_, v) state.mute = v and true or fa
 mp.observe_property("fullscreen", "bool", function(_, v) state.fullscreen = v and true or false end)
 mp.observe_property("playlist-count", "number", function(_, v) state.playlist = v or 1 end)
 mp.observe_property("sub-visibility", "bool", function(_, v) state.sub_visible = v and true or false end)
+mp.observe_property("sid", "native", function(_, v) state.sid = (type(v) == "number") and v or false end)
 mp.observe_property("chapter-list", "native", function(_, v)
     local chapters = {}
     if type(v) == "table" then
@@ -865,13 +1102,49 @@ end
 mp.register_event("start-file", function() state.captions_done = false end)
 
 mp.observe_property("track-list", "native", function(_, v)
-    local has = false
+    local has, list = false, {}
     if type(v) == "table" then
         for _, track in ipairs(v) do
-            if track.type == "sub" and track.lang ~= "live_chat" and track.title ~= "json" then has = true end
+            if track.type == "sub" and track.lang ~= "live_chat" and track.title ~= "json" then
+                has = true
+                -- The names come from YouTube: they are only drawn, cut short.
+                local name = type(track.title) == "string" and track.title ~= "" and track.title
+                    or type(track.lang) == "string" and track.lang ~= "" and track.lang
+                    or ("Track " .. tostring(track.id))
+                name = tostring(name):gsub("[%c]", " ")
+                -- YouTube's own words: the track in the language of the speech is
+                -- "(Original)", and any other automatic track is "(auto-generated)". A
+                -- track that is only a translation made by YouTube (tlang) is not
+                -- listed, as mpv cannot get it (see the menu).
+                local file = type(track["external-filename"]) == "string" and track["external-filename"] or ""
+                name = name:gsub(" %(Original, auto%-generated%)$", " (Original)")
+                local original = name:find(" %(Original%)$") ~= nil
+                local auto = file:find("kind=asr", 1, true) ~= nil or original
+                    or name:find("auto-generated", 1, true) ~= nil
+                if auto and not original and not name:find("auto-generated", 1, true) then
+                    name = name .. " (auto-generated)"
+                end
+                if not file:find("tlang=", 1, true) then
+                    list[#list + 1] = { id = track.id, label = name:sub(1, 40), auto = auto, lang = track.lang }
+                end
+            end
         end
     end
+    -- "en-orig" and "en" are the same speech: the plain one is not listed twice.
+    local originals = {}
+    for _, t in ipairs(list) do
+        local base = t.auto and type(t.lang) == "string" and t.lang:match("^(.+)%-orig$")
+        if base then originals[base] = true end
+    end
+    local shown = {}
+    for _, t in ipairs(list) do
+        if not (t.auto and originals[t.lang]) then shown[#shown + 1] = t end
+    end
+    list = shown
+
     state.has_subs = has
+    state.sub_tracks = list
+    if not has then close_menu() end
     prefer_original_captions(v)
 end)
 mp.observe_property("demuxer-cache-state", "native", function(_, v)
@@ -889,6 +1162,33 @@ end)
 -- click is a "down" and an "up" from a real mouse, and a single "press" when it
 -- is sent as one (by the mouse command, for example).
 local function press(what, l)
+    if state.menu_open then
+        -- The menu takes the click: a row does what it says, anywhere else closes it.
+        local entry = menu_entry_at(state.mouse.x, state.mouse.y, l)
+        if entry and entry.action == "translate" then
+            show_langs()
+            return
+        elseif entry and entry.action == "back" then
+            show_tracks()
+            return
+        elseif entry and entry.action == "up" then
+            scroll_langs(-LANG_ROWS + 1)
+            return
+        elseif entry and entry.action == "down" then
+            scroll_langs(LANG_ROWS - 1)
+            return
+        end
+        close_menu()
+        if entry and entry.action == "off" then
+            mp.command("set sid no")
+        elseif entry and entry.action == "track" then
+            mp.command(string.format("set sid %d", entry.id))
+            mp.command("set sub-visibility yes")
+        elseif entry and entry.action == "lang" then
+            translate(entry.code, entry.label)
+        end
+        return
+    end
     if what == "bar" and state.duration > 0 then
         state.dragging = true
         state.drag_sent = now()
@@ -909,7 +1209,7 @@ local function press(what, l)
         end
         mp.command(string.format("set speed %g", next_speed))
     elseif what == "cc" then
-        mp.command("cycle sub-visibility")
+        open_menu()
     elseif what == "fullscreen" then
         mp.command("cycle fullscreen")
     end
@@ -938,6 +1238,7 @@ end, { complex = true })
 
 mp.register_event("end-file", function()
     state.dragging = false
+    close_menu()
     remove_thumb()
 end)
 
