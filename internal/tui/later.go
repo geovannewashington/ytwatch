@@ -33,15 +33,24 @@ func (m *Model) SetLater(path string) {
 // the list, when [later] remove_watched is on. The end is known from the place
 // that mpv wrote (the same one that makes a video start over), so it needs
 // the resume files. A video that was only skipped through stays.
-func (m *Model) dropWatchedLater(videos []media.Video) {
+//
+// mpv does not save the place in a Short, so a Short is known to be watched
+// from ended: mpv said it played to its end (see wantsEnd).
+func (m *Model) dropWatchedLater(videos []media.Video, ended bool) {
 	if !m.cfg.Later.RemoveWatched || m.laterPath == "" {
 		return
 	}
 
 	removed := 0
 	for _, v := range videos {
-		position, known := m.progress[v.ID]
-		if !known || !m.isLater(v.ID) || resume.Fraction(position, videoLength(v)) < resume.Finished {
+		if !m.isLater(v.ID) {
+			continue
+		}
+		if v.IsShort() {
+			if !ended || len(videos) != 1 {
+				continue
+			}
+		} else if position, known := m.progress[v.ID]; !known || resume.Fraction(position, videoLength(v)) < resume.Finished {
 			continue
 		}
 		m.later = later.Remove(m.later, v.ID)
@@ -56,6 +65,13 @@ func (m *Model) dropWatchedLater(videos []media.Video) {
 		return
 	}
 	m.status = plural(removed, "video") + " left " + laterTitle + noteMark + "you watched it"
+}
+
+// wantsEnd tells whether mpv is asked to report the end of the video: a single
+// Short that is saved in Watch later, when watched videos leave the list.
+func (m *Model) wantsEnd(videos []media.Video) bool {
+	return len(videos) == 1 && videos[0].IsShort() && m.cfg.Later.RemoveWatched &&
+		m.laterPath != "" && m.isLater(videos[0].ID)
 }
 
 // isLater reports whether the video with id is saved.

@@ -52,6 +52,11 @@ type Process struct {
 	workDir   string
 	hasSocket bool // mpv listens on a socket in workDir
 
+	// ended is set when the video played to its end, see Options.WatchEnd.
+	ended     atomic.Bool
+	stopWatch context.CancelFunc
+	watchDone chan struct{} // closed when the watch of the end has read all mpv said
+
 	// stopUI ends the download of the pictures of the seek bar, and uiDone is
 	// closed when it is over. Both are nil without the controls of ytwatch.
 	stopUI context.CancelFunc
@@ -67,9 +72,23 @@ func (p *Process) Socket() string {
 	return filepath.Join(p.workDir, socketName)
 }
 
+// Ended reports whether the video played to its end. It is only known when
+// Options.WatchEnd was set.
+func (p *Process) Ended() bool { return p.ended.Load() }
+
 // cleanUp ends the downloads of the controls, and removes the folder once
 // nothing writes to it.
 func (p *Process) cleanUp() {
+	if p.stopWatch != nil {
+		// mpv is gone, so the watch ends by itself when it has read what is left on
+		// the socket, such as the end of a Short that was just played. A short wait
+		// is the fallback.
+		select {
+		case <-p.watchDone:
+		case <-time.After(time.Second):
+		}
+		p.stopWatch()
+	}
 	if p.stopUI != nil {
 		p.stopUI()
 		<-p.uiDone
@@ -199,6 +218,10 @@ type Options struct {
 	// ask it for the playback time (see PlaybackTime). Only the chat replay
 	// needs it.
 	ControlSocket bool
+	// WatchEnd makes ytwatch learn whether the video played to its end (see
+	// Process.Ended). It needs the control socket, which it opens by itself.
+	// A Short is not saved by mpv, so this is how its end is known.
+	WatchEnd bool
 }
 
 // NeedsWebSafari reports whether err is a failure that the web_safari client
@@ -415,19 +438,27 @@ func Start(videos []media.Video, cfg config.Config, opts Options) (*Process, err
 	var uiDone <-chan struct{}
 	wantUI := cfg.MPV.UI != "mpv"
 
-	if opts.ControlSocket || wantUI {
+	wantSocket := opts.ControlSocket || opts.WatchEnd
+
+	if wantSocket || wantUI {
 		if workDir, err = os.MkdirTemp("", "ytwatch-mpv-"); err != nil {
 			return nil, fmt.Errorf("create mpv folder: %w", err)
 		}
 	}
-	if opts.ControlSocket {
+	if wantSocket {
 		socket := filepath.Join(workDir, socketName)
-		if len(socket) > maxSocketPath {
+		switch {
+		case len(socket) <= maxSocketPath:
+			args = append(args, "--input-ipc-server="+socket)
+		case opts.ControlSocket:
 			_ = os.RemoveAll(workDir)
 
 			return nil, errors.New("the temp folder path is too long for mpv's control socket")
+		default:
+			// Only the watch of the end of a Short wanted it, and a video must play
+			// without that.
+			wantSocket, opts.WatchEnd = false, false
 		}
-		args = append(args, "--input-ipc-server="+socket)
 	}
 	if wantUI {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -496,7 +527,17 @@ func Start(videos []media.Video, cfg config.Config, opts Options) (*Process, err
 		windowPlaced()
 	}()
 
-	return &Process{cmd: cmd, out: out, workDir: workDir, hasSocket: opts.ControlSocket, stopUI: stopUI, uiDone: uiDone}, nil
+	p := &Process{cmd: cmd, out: out, workDir: workDir, hasSocket: wantSocket, stopUI: stopUI, uiDone: uiDone}
+	if opts.WatchEnd {
+		ctx, stop := context.WithCancel(context.Background())
+		p.stopWatch, p.watchDone = stop, make(chan struct{})
+		go func() {
+			defer close(p.watchDone)
+			WatchEnd(ctx, p.Socket(), &p.ended)
+		}()
+	}
+
+	return p, nil
 }
 
 func OpenYouTubeChat(v media.Video, cfg config.Config) error {

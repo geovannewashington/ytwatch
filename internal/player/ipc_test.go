@@ -2,12 +2,14 @@ package player
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -131,5 +133,48 @@ func TestPlaybackStateIgnoresRepliesToOtherRequests(t *testing.T) {
 	got, err := PlaybackState(socket)
 	if err != nil || got.Time != 3*time.Second {
 		t.Fatalf("PlaybackState = %+v, %v", got, err)
+	}
+}
+
+func TestWatchEndSetsEndedWhenMpvReachesTheEnd(t *testing.T) {
+	dir, err := os.MkdirTemp("", "ytwatch-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+
+	socket := filepath.Join(dir, socketName)
+	listener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { listener.Close() })
+
+	go func() {
+		conn, err := listener.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+
+		_, _ = bufio.NewReader(conn).ReadString('\n') // the observe request
+		fmt.Fprintln(conn, `{"event":"property-change","id":1,"name":"eof-reached","data":false}`)
+		fmt.Fprintln(conn, `{"event":"property-change","id":1,"name":"eof-reached","data":true}`)
+	}()
+
+	var ended atomic.Bool
+	done := make(chan struct{})
+	go func() {
+		WatchEnd(context.Background(), socket, &ended)
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("WatchEnd did not return when mpv closed the socket")
+	}
+	if !ended.Load() {
+		t.Fatal("the end was not seen")
 	}
 }

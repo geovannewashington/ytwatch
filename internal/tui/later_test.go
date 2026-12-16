@@ -137,7 +137,7 @@ func TestAVideoWatchedToItsEndLeavesTheListAndASkippedOneStays(t *testing.T) {
 	typeKey(m, "w")
 
 	m.progress = map[string]time.Duration{"video000000": 59 * time.Second, "video000001": 10 * time.Second}
-	m.dropWatchedLater(m.items[:2])
+	m.dropWatchedLater(m.items[:2], false)
 
 	if m.isLater("video000000") || !m.isLater("video000001") {
 		t.Fatalf("saved after watching: %v", m.later)
@@ -155,7 +155,7 @@ func TestWatchedVideosStayWhenRemoveWatchedIsOff(t *testing.T) {
 	typeKey(m, "w")
 
 	m.progress = map[string]time.Duration{"video000000": 60 * time.Second}
-	m.dropWatchedLater(m.items)
+	m.dropWatchedLater(m.items, false)
 
 	if !m.isLater("video000000") {
 		t.Fatal("the video left the list with remove_watched off")
@@ -220,5 +220,28 @@ func TestVideosWithCaptionsAreMarkedAndTheOthersAreNot(t *testing.T) {
 	}
 	if !strings.Contains(ansi.Strip(m.renderPreview(60, 30)), "transcript (T)") {
 		t.Fatal("the preview does not say the video has a transcript")
+	}
+}
+
+func TestAShortLeavesTheListOnlyWhenItPlayedToItsEnd(t *testing.T) {
+	m := laterModel(t, 2)
+	m.SetConfig(config.Default())
+	for i := range m.items {
+		m.items[i].Short = true
+		m.selected = i
+		typeKey(m, "w")
+	}
+
+	m.dropWatchedLater(m.items[:1], false)
+	if !m.isLater("video000000") {
+		t.Fatal("a Short that was skipped left the list")
+	}
+	if !m.wantsEnd(m.items[:1]) || m.wantsEnd(m.items) {
+		t.Fatal("only a single saved Short is watched for its end")
+	}
+
+	m.dropWatchedLater(m.items[:1], true)
+	if m.isLater("video000000") || !m.isLater("video000001") {
+		t.Fatalf("saved after watching: %v", m.later)
 	}
 }

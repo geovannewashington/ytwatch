@@ -2,10 +2,12 @@ package player
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"sync/atomic"
 	"time"
 )
 
@@ -116,4 +118,55 @@ func PlaybackState(socket string) (State, error) {
 	}
 
 	return state, nil
+}
+
+// WatchEnd follows the mpv that listens on socket and sets ended when the
+// video plays to its end (mpv's eof-reached property turns true). It retries
+// the connection for a while, as the socket appears a moment after mpv starts,
+// and it returns when mpv closes the socket or ctx ends. Once set, ended stays
+// set: seeking back afterwards does not undo that the user saw the end.
+func WatchEnd(ctx context.Context, socket string, ended *atomic.Bool) {
+	var conn net.Conn
+	for range 50 {
+		var err error
+		if conn, err = net.DialTimeout("unix", socket, ipcTimeout); err == nil {
+			break
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	if conn == nil {
+		return
+	}
+	defer conn.Close()
+
+	go func() {
+		<-ctx.Done()
+		conn.Close()
+	}()
+
+	if _, err := conn.Write([]byte(`{"command":["observe_property",1,"eof-reached"]}` + "\n")); err != nil {
+		return
+	}
+
+	reader := bufio.NewReaderSize(conn, maxIPCLine)
+	for {
+		line, err := reader.ReadSlice('\n')
+		if err != nil {
+			return // mpv ended, or the line was too long: nothing more is learned
+		}
+
+		var event struct {
+			Event string `json:"event"`
+			Name  string `json:"name"`
+			Data  bool   `json:"data"`
+		}
+		if json.Unmarshal(line, &event) == nil && event.Event == "property-change" && event.Name == "eof-reached" && event.Data {
+			ended.Store(true)
+		}
+	}
 }

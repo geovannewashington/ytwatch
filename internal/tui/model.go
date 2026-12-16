@@ -125,6 +125,7 @@ type playerExitedMsg struct {
 	videos []media.Video
 	opts   player.Options
 	err    error
+	ended  bool // the video played to its end, only known for a saved Short
 }
 
 type downloadDoneMsg struct {
@@ -1428,7 +1429,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 
-		m.dropWatchedLater(msg.videos)
+		m.dropWatchedLater(msg.videos, msg.ended)
 
 		if player.NeedsWebSafari(msg.err) && !msg.opts.WebSafari {
 			// The faster way was refused or found no stream; web_safari is
@@ -3279,6 +3280,7 @@ func (m *Model) startPlayerWith(videos []media.Video, opts player.Options) tea.C
 	opts.ControlSocket = len(videos) == 1 && m.cfg.Chat.Enabled && !videos[0].IsCurrentlyLive() &&
 		(videos[0].IsPastLive() || !videos[0].Detailed && !videos[0].IsShort() && !videos[0].IsPlaylist())
 	opts = m.resumeOptions(videos, opts)
+	opts.WatchEnd = m.wantsEnd(videos)
 
 	cmd, err := player.Start(videos, m.cfg, opts)
 	if err != nil {
@@ -3310,7 +3312,7 @@ func (m *Model) startPlayerWith(videos []media.Video, opts player.Options) tea.C
 			}
 		}
 
-		if socket := cmd.Socket(); socket != "" {
+		if socket := cmd.Socket(); socket != "" && opts.ControlSocket {
 			m.sockets[v.ID] = socket
 
 			if err := m.openChatReplay(v, socket); err != nil {
@@ -3492,7 +3494,9 @@ func waitForPlayer(
 	opts player.Options,
 ) tea.Cmd {
 	return func() tea.Msg {
-		return playerExitedMsg{ids: ids, videos: videos, opts: opts, err: cmd.Wait()}
+		err := cmd.Wait()
+
+		return playerExitedMsg{ids: ids, videos: videos, opts: opts, err: err, ended: cmd.Ended()}
 	}
 }
 
