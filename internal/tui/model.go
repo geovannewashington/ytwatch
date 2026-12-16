@@ -1494,6 +1494,13 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case feedRefreshMsg:
 		m.applyFeeds(msg)
+		if msg.quiet {
+			return m, nil
+		}
+		return m, m.fillChannelPages()
+
+	case channelPagesMsg:
+		m.applyChannelPages(msg)
 		return m, nil
 
 	case tea.MouseMsg:

@@ -72,6 +72,9 @@ type Sub struct {
 	// what counts as new. The feed still has them, so turning it off brings
 	// them back.
 	HideShorts bool `json:"hide_shorts,omitempty"`
+	// PageAt is when the page of the channel was last read, in seconds since 1970,
+	// so a channel whose page lacks something is not read again at every refresh.
+	PageAt int64 `json:"page_at,omitempty"`
 	// SeenAt is the publish time of the newest video that the user has seen. The
 	// videos that are newer are the new ones.
 	SeenAt int64 `json:"seen_at"`

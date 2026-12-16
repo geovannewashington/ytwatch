@@ -606,3 +606,80 @@ func (m *Model) dropShortsFromList(id string) {
 	}
 	m.keepSelectionVisible()
 }
+
+// channelPagesMsg is what the pages of followed channels said.
+type channelPagesMsg struct{ pages []channelDescMsg }
+
+// needsPage tells whether the card of a followed channel lacks something that a
+// channel result has: the @handle, the subscribers, the logo or the about text.
+//
+// A page is read again only a week after it was, since a channel that hides its
+// subscribers (or has no about text) would be asked for at every refresh.
+func needsPage(s subs.Sub, now int64) bool {
+	incomplete := s.Handle == "" || s.Subscribers <= 0 || s.Avatar == "" || s.Description == ""
+
+	return incomplete && now-s.PageAt > pageRetry
+}
+
+// pageRetry is how long, in seconds, a page that said little is left alone.
+const pageRetry = 7 * 24 * 3600
+
+// fillChannelPages reads the pages of the followed channels whose card is not
+// complete, after R. Without it a card only fills when it is selected, so most
+// of them show no subscribers. A page that says nothing is not asked for again
+// until the next R, and the reads run a few at a time.
+func (m *Model) fillChannelPages() tea.Cmd {
+	type target struct{ id, address string }
+
+	now := m.now().Unix()
+	var targets []target
+	for _, s := range m.follows {
+		if needsPage(s, now) {
+			targets = append(targets, target{s.ID, channelAddress(s.ID)})
+		}
+	}
+	if len(targets) == 0 {
+		return nil
+	}
+
+	ctx, loc := m.ctx, m.locale()
+
+	return func() tea.Msg {
+		pages := make([]channelDescMsg, len(targets))
+		slots := make(chan struct{}, maxFeedRefreshes)
+
+		var wg sync.WaitGroup
+		for i, t := range targets {
+			wg.Add(1)
+			slots <- struct{}{}
+			go func() {
+				defer wg.Done()
+				defer func() { <-slots }()
+
+				info, err := youtube.FetchChannelInfo(ctx, t.address, loc)
+				pages[i] = channelDescMsg{
+					id: t.id, text: info.Description, avatar: info.Avatar, handle: info.Handle,
+					subs: info.Subscribers, verified: info.Verified, artist: info.Artist, err: err,
+				}
+			}()
+		}
+		wg.Wait()
+
+		return channelPagesMsg{pages: pages}
+	}
+}
+
+// applyChannelPages keeps what the pages said and redraws the cards.
+func (m *Model) applyChannelPages(msg channelPagesMsg) {
+	now := m.now().Unix()
+	for _, page := range msg.pages {
+		m.rememberChannelPage(page.id, page)
+		if at := subs.Find(m.follows, page.id); at >= 0 && page.err == nil {
+			m.follows[at].PageAt = now
+		}
+	}
+	m.saveSubs()
+	if m.viewingSubs() {
+		m.rebuildSubCards()
+	}
+}

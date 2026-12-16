@@ -392,3 +392,36 @@ func TestXHidesTheShortsOfAFollowedChannelOnItsCard(t *testing.T) {
 		t.Fatal("x did not show the Shorts again")
 	}
 }
+
+func TestChannelPagesFillTheCardsAfterARefresh(t *testing.T) {
+	m := New("")
+	m.width, m.height = 120, 40
+	m.followsPath = filepath.Join(t.TempDir(), "subs.json")
+	full := subs.Sub{ID: "UCzzzzzzzzzzzzzzzzzzzzzz", Name: "B", Handle: "@b", Subscribers: 5, Avatar: "https://yt3.ggpht.com/b", Description: "About B"}
+	m.follows = []subs.Sub{{ID: "UCabcdefghijklmnopqrstuv", Name: "A"}, full}
+
+	if !needsPage(m.follows[0], 1000000) || needsPage(full, 1000000) {
+		t.Fatal("only the incomplete card needs its page")
+	}
+
+	m.items = m.subCards()
+	// A page that was read lately is not read again, even when it said little.
+	asked := m.follows[0]
+	asked.PageAt = 1000000 - 60
+	if needsPage(asked, 1000000) {
+		t.Fatal("a page read a minute ago is asked for again")
+	}
+	m.applyChannelPages(channelPagesMsg{pages: []channelDescMsg{
+		{id: "UCabcdefghijklmnopqrstuv", handle: "@a", subs: 1200, text: "About A"},
+		{id: "UCnotfollowednotfollow", handle: "@x", subs: 9},
+	}})
+
+	if got := m.follows[0]; got.Handle != "@a" || got.Subscribers != 1200 || got.Description != "About A" {
+		t.Fatalf("follow = %+v", got)
+	}
+	for _, v := range m.items {
+		if v.ID == "UCabcdefghijklmnopqrstuv" && v.SubscriberCount != 1200 {
+			t.Fatalf("card = %+v", v)
+		}
+	}
+}
