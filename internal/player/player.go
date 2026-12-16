@@ -313,6 +313,22 @@ func captionLanguages(languages string) []string {
 	return names
 }
 
+// liveArgs are the mpv arguments for a live stream. mpv keeps everything it has
+// played of a stream, to seek back in it without asking the server again, and
+// for a live stream that never stops growing: about 14 MB a minute at 1440p, so
+// 2.5 GB after two hours. Without that cache the memory stays flat, and seeking
+// back still works: mpv asks YouTube for the part again. The args of the config
+// come later, so "--demuxer-seekable-cache=auto" there turns it back on.
+func liveArgs(videos []media.Video) []string {
+	for _, v := range videos {
+		if v.IsCurrentlyLive() {
+			return []string{"--demuxer-seekable-cache=no"}
+		}
+	}
+
+	return nil
+}
+
 // resumeArgs are the mpv arguments that save the position of a video and start
 // from it. mpv writes a "watch later" file when it quits, deletes it when the
 // video ends, and reads it the next time. The address goes in the first line of
@@ -430,6 +446,7 @@ func Start(videos []media.Video, cfg config.Config, opts Options) (*Process, err
 	}
 	args = append(args, subtitleArgs(cfg.MPV)...)
 	args = append(args, resumeArgs(opts)...)
+	args = append(args, liveArgs(videos)...)
 
 	// The control socket and the files of the controls are in a folder only the
 	// user can open: whoever can write to mpv's socket can make mpv run
