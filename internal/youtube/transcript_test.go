@@ -1,6 +1,13 @@
 package youtube
 
-import "testing"
+import (
+	"context"
+	"github.com/geovannewashington/ytwatch/internal/locale"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
 
 func TestPickCaptionPrefersTheOriginalOfTheFirstWantedLanguage(t *testing.T) {
 	requested := []string{"pt-BR-orig", "pt-BR", "en-orig", "en"}
@@ -30,5 +37,23 @@ func TestCaptionNamesTryTheOriginalAndTheBaseLanguage(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("got %v, want %v", got, want)
 		}
+	}
+}
+
+// yt-dlp can exit with success although YouTube refused the captions, which it
+// only says in a warning. That is not a video without captions.
+func TestARefusalIsNotReportedAsNoCaptions(t *testing.T) {
+	dir := t.TempDir()
+	fake := "#!/bin/sh\n" +
+		"case \" $* \" in *' --no-warnings '*) exit 0 ;; esac\n" +
+		"echo 'WARNING: Unable to download video subtitles for en: HTTP Error 429' >&2\n"
+	if err := os.WriteFile(filepath.Join(dir, "yt-dlp"), []byte(fake), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+
+	_, _, err := FetchTranscript(context.Background(), "dQw4w9WgXcQ", locale.Locale{}, "en")
+	if err == nil || !strings.Contains(err.Error(), "refused") {
+		t.Errorf("err = %v, want that YouTube refused the captions", err)
 	}
 }

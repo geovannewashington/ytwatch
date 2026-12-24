@@ -1,6 +1,7 @@
 package youtube
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -57,13 +58,17 @@ func FetchTranscript(ctx context.Context, id string, loc locale.Locale, language
 	args = append(args,
 		"--skip-download", "--ignore-errors", "--write-subs", "--write-auto-subs", "--sub-format", "json3",
 		"--sub-langs", strings.Join(requested, ","),
-		"--no-warnings", "--no-playlist", "--ignore-no-formats-error",
+		"--no-playlist", "--ignore-no-formats-error",
 		"--socket-timeout", "7", "--extractor-retries", "1", "--retries", "1",
 		"-o", filepath.Join(dir, "%(id)s"), "--", "https://www.youtube.com/watch?v="+id,
 	)
-	// A refused track must not hide one that worked, so the exit code only
-	// counts when no file was written.
-	runErr := exec.CommandContext(ctx, "yt-dlp", args...).Run()
+	// A refused track must not hide one that worked, so errors only count when
+	// no file was written. With --ignore-errors yt-dlp can exit with success
+	// after a refusal, so what it says is read too.
+	var problems bytes.Buffer
+	cmd := exec.CommandContext(ctx, "yt-dlp", args...)
+	cmd.Stderr = &problems
+	runErr := cmd.Run()
 	if ctx.Err() != nil {
 		return nil, "", ctx.Err()
 	}
@@ -71,7 +76,8 @@ func FetchTranscript(ctx context.Context, id string, loc locale.Locale, language
 	files, _ := filepath.Glob(filepath.Join(dir, "*.json3"))
 	best, lang := pickCaption(files, id, requested)
 	if best == "" {
-		if runErr != nil {
+		refused := strings.Contains(problems.String(), "Unable to download video subtitles")
+		if runErr != nil || refused {
 			return nil, "", errors.New("YouTube refused the captions, try again later")
 		}
 
