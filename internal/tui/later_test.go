@@ -245,3 +245,52 @@ func TestAShortLeavesTheListOnlyWhenItPlayedToItsEnd(t *testing.T) {
 		t.Fatalf("saved after watching: %v", m.later)
 	}
 }
+
+func TestXEmptiesTheListOnlyAfterAYes(t *testing.T) {
+	m := laterModel(t, 2)
+	typeKey(m, "w")
+
+	typeKey(m, "X")
+	if m.confirm != nil {
+		t.Fatal("X does nothing outside the list")
+	}
+
+	typeKey(m, "gl", "X", "n")
+	if len(later.Load(m.laterPath)) != 1 {
+		t.Fatal("any other key than y keeps the list")
+	}
+
+	typeKey(m, "X", "y")
+	if len(m.later) != 0 || len(later.Load(m.laterPath)) != 0 || m.listTitle == laterTitle {
+		t.Errorf("the list was not emptied: %v, title %q", m.later, m.listTitle)
+	}
+}
+
+func TestEmptyingTheListLeavesNoneOfItOnScreen(t *testing.T) {
+	m := laterModel(t, 3)
+	typeKey(m, "w")
+
+	typeKey(m, "gl", "gl")
+	m.items, m.ranks = m.laterVideos(), []int{0} // no program runs here to stream the rows in
+	m.startNarrow()
+	typeKey(m, "video")
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	typeKey(m, "X", "y")
+
+	if m.listTitle != "" || m.narrowBase != nil || len(m.parents) != 0 || len(m.items) != 3 {
+		t.Errorf("want the results again: title %q, filter %v, parents %d, items %d",
+			m.listTitle, m.narrowBase != nil, len(m.parents), len(m.items))
+	}
+}
+
+func TestXDoesNothingInAPlaylistWithTheSameName(t *testing.T) {
+	m := laterModel(t, 2)
+	typeKey(m, "w")
+	m.pushResults()
+	m.listTitle = laterTitle
+
+	typeKey(m, "X")
+	if m.confirm != nil {
+		t.Error("a YouTube playlist is not the saved list")
+	}
+}

@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -139,6 +140,34 @@ func (m *Model) toggleLater() {
 	}
 }
 
+// askClearLater asks before it empties Watch later. The key only works in the
+// list itself, so that the videos that go are on screen.
+func (m *Model) askClearLater() {
+	if !m.laterList || len(m.later) == 0 {
+		return
+	}
+
+	m.ask("Remove all "+plural(len(m.later), "video")+" from "+laterTitle+"?", m.clearLater)
+}
+
+// clearLater removes every saved video and leaves the list, which has nothing
+// left to show.
+func (m *Model) clearLater() tea.Cmd {
+	if err := later.Save(m.laterPath, nil); err != nil {
+		m.status = "Could not save the list" + noteMark + clean(err.Error())
+		return nil
+	}
+
+	m.later = nil
+
+	// gl can be pressed again inside the list, so it may be further down too.
+	m.parents = slices.DeleteFunc(m.parents, func(r resultsState) bool { return r.laterList })
+	cmd := m.closePlaylist()
+	m.status = laterTitle + " is empty now"
+
+	return cmd
+}
+
 // laterVideos are the saved videos as results, the newest first.
 func (m *Model) laterVideos() []media.Video {
 	videos := make([]media.Video, len(m.later))
@@ -166,5 +195,8 @@ func (m *Model) openLater() tea.Cmd {
 		return nil
 	}
 
-	return m.showList(laterTitle, videos)
+	cmd := m.showList(laterTitle, videos)
+	m.laterList = true
+
+	return cmd
 }

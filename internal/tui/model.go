@@ -251,6 +251,7 @@ type Model struct {
 	parents       []resultsState  // the results to go back to from an open playlist
 	listTitle     string          // title of the open playlist, empty for search results
 	listOwner     string          // @handle of its owner, when a pasted link opened it
+	laterList     bool            // the list on screen is Watch later, not a playlist with its name
 	listLink      bool            // a pasted link opened the playlist, so there is no search to show
 	hiddenVideos  int             // unavailable videos the open playlist leaves out
 	channel       *channelView    // the open channel, nil outside a channel
@@ -528,6 +529,7 @@ func (m *Model) beginSearch(query string) tea.Cmd {
 	m.setInput(query)
 	m.searchMode = false
 	m.parents, m.listTitle, m.channel = nil, "", nil
+	m.laterList = false
 	m.listOwner, m.listLink = "", false
 
 	// A pasted link shows that video, playlist or channel. It is not a search,
@@ -760,6 +762,7 @@ type resultsState struct {
 	ranks         []int
 	selected, top int
 	title         string
+	laterList     bool // see Model.laterList
 	// partial is set when the results were still arriving when the playlist
 	// was opened, which stops them.
 	partial bool
@@ -964,6 +967,7 @@ func (m *Model) pushResults() {
 			}
 		}
 	}
+	saved.laterList, m.laterList = m.laterList, false // the next list is another one
 	m.parents = append(m.parents, saved)
 }
 
@@ -1118,6 +1122,8 @@ func (m *Model) closePlaylist() tea.Cmd {
 		return nil
 	}
 
+	m.clearNarrow() // a filter belongs to the list that is left
+
 	if m.searchCancel != nil {
 		m.searchCancel()
 	}
@@ -1128,7 +1134,7 @@ func (m *Model) closePlaylist() tea.Cmd {
 	m.parents = m.parents[:len(m.parents)-1]
 	m.card = ""
 	m.items, m.ranks, m.selected, m.top, m.listTitle = last.items, last.ranks, last.selected, last.top, last.title
-	m.channel = last.channel
+	m.channel, m.laterList = last.channel, last.laterList
 	m.pager, m.resultCap = last.pager, last.resultCap
 	m.searching, m.searchDone, m.metadataDone, m.searchError = false, true, true, ""
 	m.hiddenVideos = 0
@@ -2274,6 +2280,11 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 
 	case "w":
 		m.toggleLater()
+
+		return nil
+
+	case "X":
+		m.askClearLater()
 
 		return nil
 
@@ -3614,6 +3625,9 @@ func (m *Model) keyHints() string {
 			later = "w unsave"
 		}
 		extras = []string{"d download", later, "c channel", "V select", "S follow", "f filters", "gh history"}
+		if m.laterList {
+			extras = []string{"d download", later, "X empty list", "c channel", "V select", "S follow", "gh history"}
+		}
 	}
 	if m.channel != nil {
 		extras = append([]string{"Tab tabs"}, extras...)
@@ -4679,6 +4693,7 @@ func helpRows() []helpRow {
 		{"KEEP", "V  Space", "Select a range / mark one", 3},
 		{"KEEP", "gh", "History", 3},
 		{"KEEP", "gl", "Watch later list", 3},
+		{"KEEP", "X", "Empty Watch later (in the list)", 4},
 		{"KEEP", "gf", "Followed channels", 3},
 		{"KEEP", "R  A", "Refresh feeds / mark all seen", 4},
 		{"OTHER", "t", "Next color theme", 5},
