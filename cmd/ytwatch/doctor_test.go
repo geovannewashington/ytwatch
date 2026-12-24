@@ -87,30 +87,23 @@ func TestDoctorWarnsWhenTmuxFocusEventsAreOff(t *testing.T) {
 	}
 }
 
-func TestDoctorTreatsEveryProgramAsRequired(t *testing.T) {
+func TestDoctorDoesNotRequireTheOptionalPrograms(t *testing.T) {
 	var out bytes.Buffer
-	p := fakeProbe(map[string]string{"DISPLAY": ":0"}, "yt-dlp", "mpv")
+	p := fakeProbe(map[string]string{"DISPLAY": ":0"}, "yt-dlp", "mpv", "ffmpeg")
 	p.browser = func(config.Config) string { return "" }
 	p.clipboard = func() (string, error) { return "", errors.New("none") }
 
 	code := runDoctor(&out, config.Default(), p)
 	text := out.String()
 
-	if code != 1 {
-		t.Errorf("a missing program must fail the doctor, exit code %d", code)
+	if code != 0 {
+		t.Errorf("a missing optional program must not fail the doctor, exit code %d", code)
 	}
 
-	for _, name := range []string{"ffmpeg", "browser", "clipboard", "wmctrl"} {
-		if !strings.Contains(text, "missing  "+name) {
-			t.Errorf("%s should be reported as missing:\n%s", name, text)
+	for _, name := range []string{"browser", "clipboard", "wmctrl", "notify-send", "ueberzugpp"} {
+		if !strings.Contains(text, "none     "+name) {
+			t.Errorf("%s should be listed as not there:\n%s", name, text)
 		}
-	}
-
-	if !strings.Contains(text, "4 required programs missing") {
-		t.Errorf("the summary should count all of them:\n%s", text)
-	}
-	if strings.Contains(text, "missing  ueberzugpp") {
-		t.Errorf("ueberzugpp is optional:\n%s", text)
 	}
 }
 

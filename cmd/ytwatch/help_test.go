@@ -19,7 +19,7 @@ func TestHelpPageListsEveryRequirementAndTheOptionalProgram(t *testing.T) {
 
 	for _, want := range []string{
 		"ytwatch 0.1.0", "USAGE", "EXAMPLES", "REQUIRES", "OPTIONAL", "CONFIG",
-		"yt-dlp", "mpv", "ffmpeg", "ueberzugpp", "a web browser", "wl-clipboard", "wmctrl",
+		"yt-dlp", "mpv", "ffmpeg", "ueberzugpp", "a web browser", "wl-clipboard", "wmctrl", "libnotify",
 		"ytwatch doctor", "press ? for the keyboard help",
 	} {
 		if !strings.Contains(text, want) {

@@ -21,43 +21,31 @@ func lookPathOf(found ...string) func(string) (string, error) {
 	}
 }
 
-func TestPlanInstallForPacmanKeepsTheOrderAndPicksTheClipboardToolBySession(t *testing.T) {
-	missing := []string{"yt-dlp", "mpv", "ffmpeg", "ueberzugpp", "browser", "clipboard", "wmctrl"}
+func TestPlanInstallForPacmanKeepsTheOrder(t *testing.T) {
+	plan := planInstall([]string{"yt-dlp", "mpv", "ffmpeg"}, lookPathOf("pacman"))
 
-	plan := planInstall(missing, true, lookPathOf("pacman"))
-	want := "sudo pacman -S --needed yt-dlp mpv ffmpeg ueberzugpp wl-clipboard wmctrl"
+	want := "sudo pacman -S --needed yt-dlp mpv ffmpeg"
 	if plan.command != want {
 		t.Errorf("command = %q\nwant      %q", plan.command, want)
 	}
-	if len(plan.notes) != 1 || !strings.Contains(plan.notes[0], "browser") {
-		t.Errorf("a browser cannot be installed by name, it needs a note: %v", plan.notes)
-	}
-
-	plan = planInstall([]string{"clipboard"}, false, lookPathOf("pacman"))
-	if plan.command != "sudo pacman -S --needed xclip" {
-		t.Errorf("an X11 session needs xclip, got %q", plan.command)
-	}
 }
 
-func TestPlanInstallForAptUsesPipxForYtDlpAndNotesUeberzugpp(t *testing.T) {
-	plan := planInstall([]string{"yt-dlp", "mpv", "ueberzugpp"}, false, lookPathOf("apt-get"))
+func TestPlanInstallForAptUsesPipxForYtDlp(t *testing.T) {
+	plan := planInstall([]string{"yt-dlp", "mpv"}, lookPathOf("apt-get"))
 
 	want := "sudo apt install pipx mpv && pipx install yt-dlp"
 	if plan.command != want {
 		t.Errorf("command = %q, want %q", plan.command, want)
 	}
-	if len(plan.notes) != 1 || !strings.Contains(plan.notes[0], "ueberzugpp is not in apt") {
-		t.Errorf("ueberzugpp needs a note: %v", plan.notes)
-	}
 
-	plan = planInstall([]string{"mpv", "ffmpeg"}, false, lookPathOf("apt-get"))
+	plan = planInstall([]string{"mpv", "ffmpeg"}, lookPathOf("apt-get"))
 	if plan.command != "sudo apt install mpv ffmpeg" {
 		t.Errorf("without yt-dlp pipx is not needed, got %q", plan.command)
 	}
 }
 
 func TestPlanInstallWithoutAKnownPackageManagerOnlyListsTheNames(t *testing.T) {
-	plan := planInstall([]string{"mpv", "ffmpeg"}, false, lookPathOf())
+	plan := planInstall([]string{"mpv", "ffmpeg"}, lookPathOf())
 
 	if plan.command != "" {
 		t.Errorf("no command can be right for an unknown system, got %q", plan.command)
@@ -66,7 +54,7 @@ func TestPlanInstallWithoutAKnownPackageManagerOnlyListsTheNames(t *testing.T) {
 		t.Errorf("the missing programs should be listed: %v", plan.notes)
 	}
 
-	if got := planInstall(nil, false, lookPathOf("pacman")); got.command != "" || got.notes != nil {
+	if got := planInstall(nil, lookPathOf("pacman")); got.command != "" || got.notes != nil {
 		t.Errorf("nothing missing needs no plan: %+v", got)
 	}
 }

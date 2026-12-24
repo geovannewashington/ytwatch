@@ -13,7 +13,7 @@ type installPlan struct {
 // uses) into an installPlan. Only pacman and apt are known: they cover the
 // systems ytwatch is used on, and a wrong package name would be worse than
 // none. For other systems the plan only lists what to install.
-func planInstall(missing []string, wayland bool, lookPath func(string) (string, error)) installPlan {
+func planInstall(missing []string, lookPath func(string) (string, error)) installPlan {
 	if len(missing) == 0 {
 		return installPlan{}
 	}
@@ -24,16 +24,11 @@ func planInstall(missing []string, wayland bool, lookPath func(string) (string, 
 		return err == nil
 	}
 
-	clipboard := "xclip"
-	if wayland {
-		clipboard = "wl-clipboard"
-	}
-
 	switch {
 	case has("pacman"):
-		return planPacman(missing, clipboard)
+		return planPacman(missing)
 	case has("apt-get"):
-		return planApt(missing, clipboard)
+		return planApt(missing)
 	}
 
 	return installPlan{notes: []string{
@@ -42,59 +37,32 @@ func planInstall(missing []string, wayland bool, lookPath func(string) (string, 
 	}}
 }
 
-const browserNote = "A web browser: install one, for example firefox."
-
-func planPacman(missing []string, clipboard string) installPlan {
-	var packages []string
-	var plan installPlan
-
-	for _, name := range missing {
-		switch name {
-		case "browser":
-			plan.notes = append(plan.notes, browserNote)
-		case "clipboard":
-			packages = append(packages, clipboard)
-		default: // yt-dlp, mpv, ffmpeg, ueberzugpp and wmctrl have their own names
-			packages = append(packages, name)
-		}
-	}
-
-	if len(packages) > 0 {
-		plan.command = "sudo pacman -S --needed " + strings.Join(packages, " ")
-	}
-
-	return plan
+// planPacman installs with pacman, where yt-dlp, mpv and ffmpeg have their own
+// names.
+func planPacman(missing []string) installPlan {
+	return installPlan{command: "sudo pacman -S --needed " + strings.Join(missing, " ")}
 }
 
 // planApt installs yt-dlp with pipx, because the version in apt is often too
-// old for YouTube, and has no package for ueberzugpp.
-func planApt(missing []string, clipboard string) installPlan {
+// old for YouTube.
+func planApt(missing []string) installPlan {
 	var packages []string
-	var plan installPlan
 	pipx := false
 
 	for _, name := range missing {
-		switch name {
-		case "browser":
-			plan.notes = append(plan.notes, browserNote)
-		case "clipboard":
-			packages = append(packages, clipboard)
-		case "yt-dlp":
+		if name == "yt-dlp" {
 			pipx = true
 			packages = append(packages, "pipx")
-		case "ueberzugpp":
-			plan.notes = append(plan.notes, "ueberzugpp is not in apt: see https://github.com/jstkdng/ueberzugpp")
-		default: // mpv, ffmpeg and wmctrl
-			packages = append(packages, name)
+
+			continue
 		}
+
+		packages = append(packages, name)
 	}
 
-	if len(packages) > 0 {
-		plan.command = "sudo apt install " + strings.Join(packages, " ")
-
-		if pipx {
-			plan.command += " && pipx install yt-dlp"
-		}
+	plan := installPlan{command: "sudo apt install " + strings.Join(packages, " ")}
+	if pipx {
+		plan.command += " && pipx install yt-dlp"
 	}
 
 	return plan

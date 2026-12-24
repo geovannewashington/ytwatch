@@ -72,7 +72,6 @@ func systemProbe(cfg config.Config) probe {
 // doctorResult is what the checks found.
 type doctorResult struct {
 	missing []string // names of the required programs that were not found
-	wayland bool     // the session is Wayland, which decides the clipboard tool
 }
 
 // runDoctor prints what ytwatch finds on this system and returns the exit
@@ -94,7 +93,7 @@ func runDoctor(w io.Writer, cfg config.Config, p probe) int {
 
 	fmt.Fprintf(w, "\n%d required %s missing.\n", len(result.missing), noun)
 
-	plan := planInstall(result.missing, result.wayland, p.lookPath)
+	plan := planInstall(result.missing, p.lookPath)
 	if plan.command != "" {
 		fmt.Fprintf(w, "\nInstall what is missing with:\n  %s\n", plan.command)
 	}
@@ -110,12 +109,12 @@ func runDoctor(w io.Writer, cfg config.Config, p probe) int {
 	return 1
 }
 
-// installCommand is the command that installs the missing programs, or "" when
-// nothing is missing or no single command covers it. install.sh uses it.
+// installCommand is the command that installs the missing required programs, or
+// "" when nothing is missing or no single command covers it. install.sh uses it.
 func installCommand(cfg config.Config, p probe) string {
 	result := diagnose(io.Discard, cfg, p)
 
-	return planInstall(result.missing, result.wayland, p.lookPath).command
+	return planInstall(result.missing, p.lookPath).command
 }
 
 // diagnose checks the session and the required programs, and prints what it
@@ -210,18 +209,26 @@ func diagnose(w io.Writer, cfg config.Config, p probe) doctorResult {
 		row(w, "ok", dep.name, p.version(dep.name, dep.flag))
 	}
 
+	diagnoseOptional(w, cfg, p, server, windows, ueberzugpp)
+
+	return doctorResult{missing: missing}
+}
+
+// diagnoseOptional prints the programs that ytwatch runs without. A missing one
+// is not an error: the line says what it would add.
+func diagnoseOptional(w io.Writer, cfg config.Config, p probe, server, windows string, ueberzugpp bool) {
+	fmt.Fprintln(w, "\nOptional")
+
 	if name := p.browser(cfg); name != "" {
 		row(w, "ok", "browser", name+" (o opens links, live chat)")
 	} else {
-		row(w, "missing", "browser", "none found · install one, or set [general] browser in config.toml")
-		missing = append(missing, "browser")
+		row(w, "none", "browser", "for links and live chat · install one, or set [general] browser in config.toml")
 	}
 
 	if tool, err := p.clipboard(); err == nil {
 		row(w, "ok", "clipboard", tool+" (y copies a link)")
 	} else {
-		row(w, "missing", "clipboard", "install wl-clipboard (Wayland) or xclip / xsel (X11) for y")
-		missing = append(missing, "clipboard")
+		row(w, "none", "clipboard", "to copy links: install wl-clipboard (Wayland) or xclip / xsel (X11)")
 	}
 
 	// i3 has its own way to move windows; other X11 window managers use wmctrl.
@@ -229,20 +236,21 @@ func diagnose(w io.Writer, cfg config.Config, p probe) doctorResult {
 		if _, err := p.lookPath("wmctrl"); err == nil {
 			row(w, "ok", "wmctrl", "workspace placement on X11")
 		} else {
-			row(w, "missing", "wmctrl", "workspace placement on X11 · install wmctrl with your package manager")
-			missing = append(missing, "wmctrl")
+			row(w, "none", "wmctrl", "workspace placement on X11 · install wmctrl with your package manager")
 		}
 	}
 
-	fmt.Fprintln(w, "\nOptional")
+	if _, err := p.lookPath("notify-send"); err == nil {
+		row(w, "ok", "notify-send", "tells you when R finds new videos")
+	} else {
+		row(w, "none", "notify-send", "to be told of new videos: install libnotify")
+	}
 
 	if ueberzugpp {
 		row(w, "ok", "ueberzugpp", p.version("ueberzugpp", "--version"))
 	} else {
 		row(w, "none", "ueberzugpp", "sharp thumbnails outside kitty and Ghostty · Arch: pacman -S ueberzugpp · Homebrew: brew install jstkdng/programs/ueberzugpp · other: github.com/jstkdng/ueberzugpp")
 	}
-
-	return doctorResult{missing: missing, wayland: server == "Wayland"}
 }
 
 func row(w io.Writer, status, name, detail string) {

@@ -42,16 +42,21 @@ type helpSection struct {
 	rows    []helpRow
 }
 
-// requirements are the programs ytwatch needs. All of them are required:
-// without ffmpeg a video download is saved as two files that are not merged,
-// and audio is not converted.
+// requirements are the programs ytwatch cannot do without: yt-dlp to find
+// videos, mpv to play them and ffmpeg to merge what is downloaded.
 var requirements = []helpRow{
 	{"yt-dlp", "finds the videos and downloads them"},
 	{"mpv", "plays them"},
 	{"ffmpeg", "merges video and audio, converts audio"},
+}
+
+// optional are the programs that each add one thing. ytwatch runs without them.
+var optional = []helpRow{
 	{"a web browser", "opens links and the live chat"},
-	{"wl-clipboard (Wayland)", "copies links (on X11: xclip or xsel)"},
-	{"wmctrl (X11, not i3)", "moves the mpv and chat windows to a workspace"},
+	{"wl-clipboard", "copies links on Wayland (X11: xclip or xsel)"},
+	{"ueberzugpp", "sharper thumbnails outside kitty and Ghostty"},
+	{"libnotify", "tells you when R finds new videos"},
+	{"wmctrl", "moves windows to a workspace on X11 (not needed on i3)"},
 }
 
 // usageText is the help page: ytwatch --help.
@@ -68,8 +73,8 @@ func usageText(version string, r *lipgloss.Renderer, t theme.Theme) string {
 		{"COMMANDS", []helpRow{
 			{"history", "open the list of what you played"},
 			{"later", "open the videos you saved to watch later (w saves one)"},
-			{"subs", "follow channels: S follows, R refreshes, A marks seen"},
-			{"transcript LINK", "print the text of a video, to pipe it (--lang L)"},
+			{"subs", "open the channels you follow (S follows one)"},
+			{"transcript LINK", "print the captions of a video as text (--lang CODE)"},
 			{"continue", "play the last video you played, where you left it"},
 			{"doctor", "check the programs and the session ytwatch uses"},
 			{"update [--check]", "install the latest release, or only look for it"},
@@ -110,9 +115,7 @@ func usageText(version string, r *lipgloss.Renderer, t theme.Theme) string {
 			{"?", "all the keys"},
 		}},
 		{"REQUIRES", requirements},
-		{"OPTIONAL", []helpRow{
-			{"ueberzugpp", "sharper thumbnails outside kitty and Ghostty"},
-		}},
+		{"OPTIONAL", optional},
 		{"CONFIG", []helpRow{
 			{"~/.config/ytwatch/config.toml", ""},
 			{"", "theme, workspaces, mpv args, downloads, link handlers, thumbnails"},

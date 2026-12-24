@@ -130,14 +130,14 @@ dependencies are:
 | `yt-dlp` | yes | Searching and downloading. Keep this little fella up to date, because YouTube changes often. |
 | `mpv` | yes | Plays the videos. |
 | `ffmpeg` | yes | Merges audio and video in downloads, and converts audio between formats. If you use any media app on your machine you probably have this guy already. |
-| a web browser | sort of | Well... ytwatch runs without one, but `ytwatch doctor` will nag you, and you lose links (`o`), the live chat window, and the cookies YouTube sometimes asks for before it lets yt-dlp in. |
-| `wl-clipboard` (Wayland) or `xclip` / `xsel` (X11) | yes | So you can "yank" links around, the equivalent of YouTube's "share" feature. |
+| a web browser | optional | Well... ytwatch runs without one, but `ytwatch doctor` will nag you, and you lose links (`o`), the live chat window, and the cookies YouTube sometimes asks for before it lets yt-dlp in. |
+| `wl-clipboard` (Wayland) or `xclip` / `xsel` (X11) | optional | So you can "yank" links around, the equivalent of YouTube's "share" feature. |
 | `wmctrl` | optional | Moves windows to a workspace on X11. Not needed on i3 or on Wayland, and only if you set a `workspace` in the config. |
 | `ueberzugpp` | optional | Only if your terminal emulator has no image protocol and you still want sharp thumbnails. Without it you get half-block thumbnails. The cost is one extra process. |
 | `libnotify` (`notify-send`) | optional | The desktop notification when `R` finds new videos in your [subscriptions](#subscriptions). It needs a notification daemon such as dunst, mako or swaync. |
 | a [Nerd Font](https://www.nerdfonts.com) | optional | The little icons: the RSS mark of followed channels and the verified mark of channels. Without one they show as boxes. |
 
-On Arch Linux: `sudo pacman -S yt-dlp mpv ffmpeg wl-clipboard` (add `ueberzugpp` and `libnotify` if you want them).
+On Arch Linux: `sudo pacman -S yt-dlp mpv ffmpeg` (add `wl-clipboard`, `ueberzugpp` and `libnotify` if you want them).
 On Debian and Ubuntu the packaged `yt-dlp` is too old for YouTube, use `pipx install yt-dlp`.
 
 YouTube also makes `yt-dlp` solve a small JavaScript puzzle for some videos, so it needs a JavaScript runtime
