@@ -91,6 +91,7 @@ local state = {
     visibility = 0, target = 0,
     hover_bar = false, speed = 1,
     sub_tracks = {}, sid = false, menu_open = false, menu_mode = "tracks", menu_scroll = 0,
+    menu_query = "", menu_index = 1,
     notice = nil,
 }
 local SPEEDS = { 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2 }
@@ -618,38 +619,64 @@ local function can_translate()
     return false
 end
 
-local function menu_entries()
-    local entries = {}
-    if state.menu_mode == "langs" then
-        entries[1] = { label = "<  Translate to   (type a letter, or use the arrow keys)", action = "back" }
-        entries[2] = { label = "^  Up", action = "up" }
-        local first = state.menu_scroll
-        for i = first + 1, math.min(#data.translations, first + LANG_ROWS) do
-            local t = data.translations[i]
-            if type(t) == "table" and type(t[1]) == "string" and type(t[2]) == "string" then
-                entries[#entries + 1] = { label = tostring(t[2]):gsub("[%c]", " "):sub(1, 40), action = "lang", code = t[1] }
+-- The languages whose name has what was typed, those that start with it first.
+local function matching_langs()
+    local query = state.menu_query:lower()
+    local first, rest = {}, {}
+    for _, t in ipairs(data.translations) do
+        if type(t) == "table" and type(t[1]) == "string" and type(t[2]) == "string" then
+            local at = t[2]:lower():find(query, 1, true)
+            if at == 1 then
+                first[#first + 1] = t
+            elseif at then
+                rest[#rest + 1] = t
             end
         end
-        entries[#entries + 1] = { label = "v  Down", action = "down" }
-        return entries
     end
+    for _, t in ipairs(rest) do first[#first + 1] = t end
+    return first
+end
 
-    entries[1] = { label = "Off", action = "off" }
+local function lang_entries()
+    local matches = matching_langs()
+    local header = state.menu_query == "" and "<  Auto-translate: type to search"
+        or "<  Search: " .. state.menu_query .. "_"
+    local entries = { { label = header, action = "back" } }
+    for row = 1, LANG_ROWS do
+        local i = state.menu_scroll + row
+        local t = matches[i]
+        if t then
+            entries[#entries + 1] = { label = t[2]:gsub("[%c]", " "):sub(1, 30), action = "lang", code = t[1], index = i }
+        else
+            -- Empty rows keep the size of the list while the search narrows it.
+            local label = (row == 1) and "No language matches" or ""
+            entries[#entries + 1] = { label = label, action = "none" }
+        end
+    end
+    return entries, #matches
+end
+
+local function menu_entries()
+    if state.menu_mode == "langs" then return lang_entries() end
+
+    local entries = { { label = "Off", action = "off" } }
     for i = 1, math.min(#state.sub_tracks, TRACK_ROWS) do
         local t = state.sub_tracks[i]
         entries[#entries + 1] = { label = t.label, action = "track", id = t.id }
     end
-    if can_translate() then entries[#entries + 1] = { label = "Translate auto-generated  >", action = "translate" } end
+    if can_translate() then entries[#entries + 1] = { label = "Auto-translate  >", action = "translate" } end
     return entries
 end
 
 local function menu_layout(l)
-    local entries = menu_entries()
+    local entries, total = menu_entries()
     local size = 15 * S
     local widest = 0
     for _, e in ipairs(entries) do widest = math.max(widest, text_width(e.label, size)) end
-    local m = { entries = entries, size = size, row_h = 30 * S }
-    m.w = clamp(widest + 56 * S, 190 * S, W - 24 * S)
+    local m = { entries = entries, size = size, row_h = 30 * S, total = total }
+    -- The list of languages has one width, so that it does not move while typing.
+    local wanted = state.menu_mode == "langs" and 330 * S or widest + 56 * S
+    m.w = clamp(wanted, 190 * S, W - 24 * S)
     m.h = #entries * m.row_h + 12 * S
     m.x2 = math.min(l.cc_x + 24 * S, W - 12 * S)
     m.x1 = m.x2 - m.w
@@ -658,13 +685,15 @@ local function menu_layout(l)
     return m
 end
 
--- The entry under a point, or nil.
+-- The entry of the layout m under a point, or nil.
+local function entry_in(m, x, y)
+    if x < m.x1 or x > m.x2 or y < m.y1 + 6 * S or y > m.y2 - 6 * S then return nil end
+    return m.entries[math.floor((y - m.y1 - 6 * S) / m.row_h) + 1]
+end
+
 local function menu_entry_at(x, y, l)
     if not state.menu_open then return nil end
-    local m = menu_layout(l)
-    if x < m.x1 or x > m.x2 or y < m.y1 + 6 * S or y > m.y2 - 6 * S then return nil end
-    local i = math.floor((y - m.y1 - 6 * S) / m.row_h) + 1
-    return m.entries[i]
+    return entry_in(menu_layout(l), x, y)
 end
 
 local function entry_selected(e)
@@ -672,21 +701,49 @@ local function entry_selected(e)
     return e.action == "track" and e.id == state.sid
 end
 
+-- Where the scroll bar of the list of languages is: the top and the length of
+-- its track, and those of the thumb. Nil when every language fits.
+local function scroll_bar(m)
+    if state.menu_mode ~= "langs" or m.total <= LANG_ROWS then return nil end
+    local y1 = m.y1 + 6 * S + m.row_h
+    local track = LANG_ROWS * m.row_h
+    local height = math.max(20 * S, track * LANG_ROWS / m.total)
+    local top = y1 + (track - height) * state.menu_scroll / (m.total - LANG_ROWS)
+    return { y1 = y1, track = track, top = top, height = height }
+end
+
 local function draw_menu(parts, l)
     if not state.menu_open then return end
     local m = menu_layout(l)
     parts[#parts + 1] = rounded(m.x1, m.y1, m.x2, m.y2, 10 * S, BLACK, 0.85)
 
-    local hovered = menu_entry_at(state.mouse.x, state.mouse.y, l)
+    local langs = state.menu_mode == "langs"
+    local hovered = entry_in(m, state.mouse.x, state.mouse.y)
     for i, e in ipairs(m.entries) do
         local top = m.y1 + 6 * S + (i - 1) * m.row_h
         local mid = top + m.row_h / 2
-        if hovered == e then
+        -- In the list of languages one row is highlighted: the one that Enter
+        -- picks, which follows the mouse when it moves.
+        local lit = hovered == e and e.action ~= "none"
+        if langs and e.action ~= "back" then lit = e.index == state.menu_index end
+        if lit then
             parts[#parts + 1] = rect(m.x1 + 6 * S, top, m.x2 - 6 * S, top + m.row_h, WHITE, 0.15)
         end
         local selected = entry_selected(e)
         if selected then parts[#parts + 1] = circle(m.x1 + 20 * S, mid, 4 * S, RED, 1) end
-        parts[#parts + 1] = text(m.x1 + 34 * S, mid, e.label, m.size, WHITE, selected and 1 or 0.85, 4, selected and "\\b1" or "")
+        local x = m.x1 + (e.action == "back" and 14 or 34) * S
+        local opacity = (selected and 1) or (e.action == "none" and 0.5) or 0.85
+        parts[#parts + 1] = text(x, mid, e.label, m.size, WHITE, opacity, 4, selected and "\\b1" or "")
+        if langs and e.action == "back" then
+            parts[#parts + 1] = rect(m.x1 + 12 * S, top + m.row_h - S, m.x2 - 12 * S, top + m.row_h, WHITE, 0.2)
+        end
+    end
+
+    -- A thin bar that says where in the list the rows are.
+    local bar = scroll_bar(m)
+    if bar then
+        local opacity = state.scroll_grab and 0.85 or 0.45
+        parts[#parts + 1] = rounded(m.x2 - 10 * S, bar.top, m.x2 - 3 * S, bar.top + bar.height, 3.5 * S, WHITE, opacity)
     end
 end
 
@@ -716,24 +773,58 @@ local function unbind_menu_keys()
     menu_keys = {}
 end
 
+-- The wheel moves the list, and the highlight stays among the rows that show.
 local function scroll_langs(delta)
     if state.menu_mode ~= "langs" then return end
-    local most = math.max(0, #data.translations - LANG_ROWS)
+    local most = math.max(0, #matching_langs() - LANG_ROWS)
     state.menu_scroll = clamp(state.menu_scroll + delta, 0, most)
+    state.menu_index = clamp(state.menu_index, state.menu_scroll + 1, state.menu_scroll + LANG_ROWS)
+
+    -- The rows move under a mouse that stays still: a click picks the row there.
+    local entry = menu_entry_at(state.mouse.x, state.mouse.y, layout())
+    if entry and entry.index then state.menu_index = entry.index end
 end
 
--- A letter goes to the first language that starts with it.
-local function jump_to_letter(letter)
-    if state.menu_mode ~= "langs" then return end
-    for i, t in ipairs(data.translations) do
-        if type(t) == "table" and type(t[2]) == "string" and t[2]:sub(1, 1):lower() == letter then
-            state.menu_scroll = clamp(i - 1, 0, math.max(0, #data.translations - LANG_ROWS))
-            return
-        end
+-- The keys move the highlight, and the list follows it.
+local function move_highlight(delta)
+    local total = #matching_langs()
+    state.menu_index = clamp(state.menu_index + delta, 1, math.max(1, total))
+    state.menu_scroll = clamp(state.menu_scroll, state.menu_index - LANG_ROWS, state.menu_index - 1)
+    state.menu_scroll = clamp(state.menu_scroll, 0, math.max(0, total - LANG_ROWS))
+end
+
+local function search_langs(query)
+    state.menu_query = query:sub(1, 20)
+    state.menu_scroll, state.menu_index = 0, 1
+end
+
+-- Moves the list so that the thumb follows the mouse, which holds it
+-- state.scroll_grab below its top.
+local function drag_scroll(y)
+    local m = menu_layout(layout())
+    local bar = scroll_bar(m)
+    if not bar or bar.track <= bar.height then return end
+    local share = (y - state.scroll_grab - bar.y1) / (bar.track - bar.height)
+    local first = math.floor(clamp(share, 0, 1) * (m.total - LANG_ROWS) + 0.5)
+    scroll_langs(first - state.menu_scroll)
+end
+
+-- A press on the scroll bar holds the thumb. A press beside the thumb brings it
+-- to the mouse first. It reports whether the press was on the bar.
+local function grab_scroll_bar(x, y, l)
+    local m = menu_layout(l)
+    local bar = scroll_bar(m)
+    if not bar or x < m.x2 - 16 * S or x > m.x2 or y < bar.y1 or y > bar.y1 + bar.track then return false end
+    if y >= bar.top and y <= bar.top + bar.height then
+        state.scroll_grab = y - bar.top
+    else
+        state.scroll_grab = bar.height / 2
+        drag_scroll(y)
     end
+    return true
 end
 
-local close_menu
+local close_menu, show_tracks, pick_highlighted
 
 -- Esc closes the menu. It is the only key the menu holds in the list of tracks.
 local function bind_tracks_keys()
@@ -741,38 +832,50 @@ local function bind_tracks_keys()
     bind_menu_key("ESC", function() close_menu() end)
 end
 
--- In the list of languages the keys scroll it: the arrows, Page Up and Down, Home,
--- End, the wheel and the letters. They are only held there, so that the keys of mpv
--- (q, f, m, the volume...) work while the list of tracks is open.
+-- In the list of languages every letter is part of the search, and the arrows,
+-- Page Up and Down, Home, End and the wheel move in the list. Esc clears the
+-- search, and then goes back to the tracks. The keys are only held there, so that
+-- the keys of mpv (q, f, m, the volume...) work while the list of tracks is open.
 local function bind_langs_keys()
-    bind_tracks_keys()
+    unbind_menu_keys()
+    bind_menu_key("ESC", function()
+        if state.menu_query == "" then show_tracks() else search_langs("") end
+    end)
+    bind_menu_key("BS", function()
+        if state.menu_query == "" then show_tracks() else search_langs(state.menu_query:sub(1, -2)) end
+    end)
+    bind_menu_key("ENTER", function() pick_highlighted() end)
+    bind_menu_key("KP_ENTER", function() pick_highlighted() end)
     bind_menu_key("WHEEL_UP", function() scroll_langs(-3) end)
     bind_menu_key("WHEEL_DOWN", function() scroll_langs(3) end)
-    bind_menu_key("UP", function() scroll_langs(-1) end)
-    bind_menu_key("DOWN", function() scroll_langs(1) end)
-    bind_menu_key("PGUP", function() scroll_langs(-LANG_ROWS + 1) end)
-    bind_menu_key("PGDWN", function() scroll_langs(LANG_ROWS - 1) end)
-    bind_menu_key("HOME", function() scroll_langs(-1000) end)
-    bind_menu_key("END", function() scroll_langs(1000) end)
+    bind_menu_key("UP", function() move_highlight(-1) end)
+    bind_menu_key("DOWN", function() move_highlight(1) end)
+    bind_menu_key("PGUP", function() move_highlight(-LANG_ROWS) end)
+    bind_menu_key("PGDWN", function() move_highlight(LANG_ROWS) end)
+    bind_menu_key("HOME", function() move_highlight(-1000) end)
+    bind_menu_key("END", function() move_highlight(1000) end)
+    bind_menu_key("SPACE", function() search_langs(state.menu_query .. " ") end)
     for code = string.byte("a"), string.byte("z") do
         local letter = string.char(code)
-        bind_menu_key(letter, function() jump_to_letter(letter) end)
-        bind_menu_key(letter:upper(), function() jump_to_letter(letter) end)
+        local function add() search_langs(state.menu_query .. letter) end
+        bind_menu_key(letter, add)
+        bind_menu_key(letter:upper(), add)
     end
 end
 
 local function show_langs()
-    state.menu_mode, state.menu_scroll = "langs", 0
+    state.menu_mode, state.scroll_grab = "langs", nil
+    search_langs("")
     bind_langs_keys()
 end
 
-local function show_tracks()
+function show_tracks()
     state.menu_mode, state.menu_scroll = "tracks", 0
     bind_tracks_keys()
 end
 
 function close_menu()
-    state.menu_open = false
+    state.menu_open, state.scroll_grab = false, nil
     state.menu_mode, state.menu_scroll = "tracks", 0
     unbind_menu_keys()
 end
@@ -828,6 +931,13 @@ local function translate(code, name)
         translated[code] = file
         add_translation(code, name, file)
     end)
+end
+
+function pick_highlighted()
+    local t = matching_langs()[state.menu_index]
+    if not t then return end
+    close_menu()
+    translate(t[1], t[2])
 end
 
 local function icon_cc(parts, cx, cy, s, on)
@@ -1031,6 +1141,12 @@ mp.observe_property("mouse-pos", "native", function(_, value)
     -- (which give a size) it is taken to be.
     state.mouse = { x = value.x, y = value.y, hover = value.hover or opts.size ~= "" }
     if moved then wake() end
+    if moved and state.scroll_grab then
+        drag_scroll(value.y)
+    elseif moved and state.menu_open and state.menu_mode == "langs" then
+        local entry = menu_entry_at(value.x, value.y, layout())
+        if entry and entry.index then state.menu_index = entry.index end
+    end
     local what = update_hover_flags()
     if opts.dump ~= "" then
         mp.msg.info(string.format("ytwatch-ui mouse %s,%s -> %s (W=%s H=%s S=%s)", value.x, value.y, what, W, H, S))
@@ -1112,8 +1228,8 @@ mp.observe_property("track-list", "native", function(_, v)
                     or type(track.lang) == "string" and track.lang ~= "" and track.lang
                     or ("Track " .. tostring(track.id))
                 name = tostring(name):gsub("[%c]", " ")
-                -- YouTube's own words: the track in the language of the speech is
-                -- "(Original)", and any other automatic track is "(auto-generated)". A
+                -- yt-dlp names the automatic captions of the speech "(Original)",
+                -- but on YouTube every automatic track is "(auto-generated)". A
                 -- track that is only a translation made by YouTube (tlang) is not
                 -- listed, as mpv cannot get it (see the menu).
                 local file = type(track["external-filename"]) == "string" and track["external-filename"] or ""
@@ -1121,7 +1237,8 @@ mp.observe_property("track-list", "native", function(_, v)
                 local original = name:find(" %(Original%)$") ~= nil
                 local auto = file:find("kind=asr", 1, true) ~= nil or original
                     or name:find("auto-generated", 1, true) ~= nil
-                if auto and not original and not name:find("auto-generated", 1, true) then
+                name = name:gsub(" %(Original%)$", " (auto-generated)")
+                if auto and not name:find("auto-generated", 1, true) then
                     name = name .. " (auto-generated)"
                 end
                 if not file:find("tlang=", 1, true) then
@@ -1163,6 +1280,7 @@ end)
 -- is sent as one (by the mouse command, for example).
 local function press(what, l)
     if state.menu_open then
+        if grab_scroll_bar(state.mouse.x, state.mouse.y, l) then return end
         -- The menu takes the click: a row does what it says, anywhere else closes it.
         local entry = menu_entry_at(state.mouse.x, state.mouse.y, l)
         if entry and entry.action == "translate" then
@@ -1171,11 +1289,7 @@ local function press(what, l)
         elseif entry and entry.action == "back" then
             show_tracks()
             return
-        elseif entry and entry.action == "up" then
-            scroll_langs(-LANG_ROWS + 1)
-            return
-        elseif entry and entry.action == "down" then
-            scroll_langs(LANG_ROWS - 1)
+        elseif entry and entry.action == "none" then
             return
         end
         close_menu()
@@ -1216,6 +1330,7 @@ local function press(what, l)
 end
 
 local function release(l)
+    state.scroll_grab = nil
     if not state.dragging then return end
     state.dragging = false
     if state.duration > 0 then

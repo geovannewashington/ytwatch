@@ -222,6 +222,9 @@ type MPV struct {
 	// preference, as YouTube names them ("en,pt-BR"). Empty shows none; the
 	// j key of mpv still cycles through the ones a video has.
 	Subtitles string
+	// ShowSubtitles starts videos with the subtitles on. They are off by
+	// default, as on YouTube, and can be picked while the video plays.
+	ShowSubtitles bool
 	// AutoSubtitles also uses YouTube's automatic captions for Subtitles.
 	AutoSubtitles bool
 	// Prefetch looks up the streams of the selected video while it is only
@@ -447,6 +450,8 @@ func (c *Config) set(section, key, raw string) error {
 		}
 	case "mpv.preload":
 		c.MPV.Prefetch, err = strconv.ParseBool(raw)
+	case "mpv.show_subtitles":
+		c.MPV.ShowSubtitles, err = strconv.ParseBool(raw)
 	case "mpv.auto_subtitles":
 		c.MPV.AutoSubtitles, err = strconv.ParseBool(raw)
 

@@ -286,13 +286,15 @@ where you stopped, and the next `Enter` continues from there. Also, mpv keeps pl
 ytwatch gives mpv the controls you know from YouTube (using a custom Lua script). If you prefer mpv's own look
 (or you use uosc), set `controls = "mpv"` in `[mpv]` in the TOML config file.
 
-Subtitles are on by default: English, using YouTube's automatic captions when the video has no written ones. The
-controls show a `CC` button when the video has subtitles: click it to pick a track from the list, or "Off". As on YouTube, the track in the spoken language is "(Original)" and any other automatic track is "(auto-generated)". In the list of languages, type a letter to jump to it, or use the arrow keys, Page Up, Page Down, Home and End, or the mouse wheel. Esc closes the menu. The last row, "Translate auto-generated", lists the languages YouTube translates them into. A translation takes a few seconds, and it needs `cookies_from_browser` under `[mpv]`, as YouTube refuses it without cookies. `j` also cycles through the tracks in mpv. To get another language
-(or more than one, in order of preference), or to turn them off:
+Subtitles are off by default, as on YouTube. English is ready to pick, using YouTube's automatic captions when the video
+has no written ones. The
+controls show a `CC` button when the video has subtitles: click it to pick a track from the list, or "Off". As on YouTube, automatic tracks are "(auto-generated)". Esc closes the menu. The last row, "Auto-translate", lists the languages YouTube translates them into: type to search, then press Enter or click. A translation takes a few seconds, and it needs `cookies_from_browser` under `[mpv]`, as YouTube refuses it without cookies. `j` also cycles through the tracks in mpv. To get another language
+(or more than one, in order of preference), or to turn them on from the start:
 
 ```toml
 [mpv]
-subtitles = "pt-BR,en"   # "" turns them off
+subtitles = "pt-BR,en"   # "" loads none
+show_subtitles = true
 auto_subtitles = true
 ```
 
@@ -548,6 +550,7 @@ args = []                     # extra mpv arguments, for example ["--volume=60"]
 # ytwatch already passes --hwdec=auto-safe (lower memory); use ["--hwdec=no"] to turn it off
 cookies_from_browser = ""     # for example "firefox"; see Cookies in Troubleshooting
 controls = "ytwatch"          # "ytwatch": controls like YouTube's; "mpv": keep mpv's own (or your uosc)
+show_subtitles = false        # start videos with subtitles on
 subtitles = "en"              # languages in order of preference, as YouTube names them: "en,pt-BR"; empty: none (j cycles in mpv)
 auto_subtitles = true         # also use YouTube's automatic captions for those languages
 preload = true                # look up the stream of the selected video early, so it starts faster

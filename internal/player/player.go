@@ -450,6 +450,10 @@ func Start(videos []media.Video, cfg config.Config, opts Options) (*Process, err
 		args = append(args, "--ytdl-raw-options-append=cookies-from-browser="+cfg.MPV.CookiesFromBrowser)
 	}
 	args = append(args, subtitleArgs(cfg.MPV)...)
+	if !cfg.MPV.ShowSubtitles {
+		// The tracks are still loaded, for the CC menu, but none is selected.
+		args = append(args, "--sid=no")
+	}
 	args = append(args, resumeArgs(opts)...)
 	args = append(args, liveArgs(videos)...)
 	args = append(args, hwdecArgs()...)

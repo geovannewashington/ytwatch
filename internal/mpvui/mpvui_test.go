@@ -545,7 +545,13 @@ func TestTheMenuTranslatesTheAutomaticCaptionsWhenALanguageIsPicked(t *testing.T
 		t.Fatal(err)
 	}
 	exe := filepath.Join(exeDir, "fake-ytwatch")
-	data, _ := json.Marshal(map[string]any{"id": "abcdefghijk", "exe": exe, "translations": [][2]string{{"pt", "Portuguese"}}})
+	// More languages than fit, so that there is a list to scroll.
+	languages := [][2]string{{"aa", "Afar"}}
+	for i := range 20 {
+		languages = append(languages, [2]string{"xx", fmt.Sprintf("Lang %02d", i)})
+	}
+	languages = append(languages, [2]string{"pt", "Portuguese"})
+	data, _ := json.Marshal(map[string]any{"id": "abcdefghijk", "exe": exe, "translations": languages})
 	if err := os.WriteFile(filepath.Join(dir, "ytwatch-ui.json"), data, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -650,19 +656,50 @@ func TestTheMenuTranslatesTheAutomaticCaptionsWhenALanguageIsPicked(t *testing.T
 	send("sub-add", filepath.Join(dir, "german.srt"), "auto", "German (Original)", "de")
 	time.Sleep(300 * time.Millisecond)
 	click(1208, 696) // CC
-	waitFor("German (Original)")
-	waitFor("Translate auto-generated")
+	waitFor("German (auto-generated)")
+	waitFor("Auto-translate")
 	click(1180, 620) // the row that opens the languages
-	waitFor("Translate to")
-	// The keys of the list: a letter, the arrows and Esc-less scrolling must not fail.
-	for _, key := range []string{"z", "DOWN", "UP", "PGDWN", "HOME"} {
+	waitFor("type to search")
+	// Typing searches, and Esc clears the search. The other keys must not fail.
+	send("keypress", "z")
+	waitFor("No language matches")
+	for _, key := range []string{"ESC", "DOWN", "UP", "PGDWN", "END", "HOME", "p", "o", "r"} {
 		send("keypress", key)
 	}
+	waitFor("Search: por_")
+
+	// The wheel and the scroll bar move the list of all languages.
+	send("keypress", "ESC")
+	waitFor("Afar")
+	scrolledAway := func(how string) {
+		t.Helper()
+		for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+			drawn, _ := os.ReadFile(filepath.Join(dir, "frame.ass"))
+			if !strings.Contains(string(drawn), "Afar") {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s did not scroll the list", how)
+			}
+		}
+	}
+	send("keypress", "WHEEL_DOWN")
+	scrolledAway("the wheel")
+	send("keypress", "HOME")
+	waitFor("Afar")
+	// The bar is at the right edge of the list. A press below its thumb brings
+	// the thumb there. Holding and moving cannot be sent to mpv without a window.
+	click(1225, 600)
+	scrolledAway("a press on the scroll bar")
+	send("keypress", "p")
+	send("keypress", "o")
+	send("keypress", "r")
+	waitFor("Search: por_")
 	time.Sleep(300 * time.Millisecond)
 	if strings.Contains(output.String(), "Lua error") {
 		t.Fatalf("a key of the list failed:\n%s", output.String())
 	}
-	click(1180, 590) // Portuguese, under the rows that go back and up
+	send("keypress", "ENTER")
 	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(titles(), "Portuguese (translated)"); time.Sleep(100 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			drawn, _ := os.ReadFile(filepath.Join(dir, "frame.ass"))
@@ -727,10 +764,10 @@ func TestTheMenuListsTheSpeechOfAutomaticCaptionsOnce(t *testing.T) {
 	time.Sleep(1500 * time.Millisecond)
 
 	drawn, _ := os.ReadFile(filepath.Join(dir, "frame.ass"))
-	if got := strings.Count(string(drawn), "French (Original)"); got != 1 {
+	if got := strings.Count(string(drawn), "French (auto-generated)"); got != 1 {
 		t.Errorf("the speech is listed %d times, want once:\n%s", got, drawn)
 	}
-	if strings.Contains(string(drawn), "French (auto-generated)") {
-		t.Error("the copy of the original is listed too")
+	if strings.Contains(string(drawn), "French (Original)") {
+		t.Error("the name of yt-dlp is shown, not the one of YouTube")
 	}
 }
