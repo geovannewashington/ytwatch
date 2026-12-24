@@ -6,7 +6,7 @@ A calm way to find and watch YouTube from your terminal
 
 [![CI](https://github.com/geovannewashington/ytwatch/actions/workflows/ci.yml/badge.svg)](https://github.com/geovannewashington/ytwatch/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/geovannewashington/ytwatch)](https://github.com/geovannewashington/ytwatch/releases/latest)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
 
 <img src="docs/assets/ytwatch-main.png" width="900" alt="ytwatch showing search results with the preview of the selected video">
 
@@ -52,7 +52,7 @@ ytwatch lofi radio
 
 ## License
 
-[MIT](LICENSE). Issues and pull requests are welcome.
+[Apache-2.0](LICENSE). Issues and pull requests are welcome.
 
 ## Star history
 
