@@ -1,0 +1,14 @@
+---
+// A block of code with a button that copies it. The script of the page does
+// the copying.
+const { code, label } = Astro.props;
+---
+
+<div class="code-block">
+  <div class="code-bar">
+    <span>{label}</span>
+    <button type="button" class="copy">Copy</button>
+  </div>
+
+  <pre><code>{code}</code></pre>
+</div>

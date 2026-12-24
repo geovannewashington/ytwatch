@@ -1,0 +1,18 @@
+---
+// A screenshot with its caption. It grows when the mouse rests on it, and a
+// click opens the picture in full size (there is no mouse to rest on a phone).
+import { getImage, Image } from "astro:assets";
+
+const { src, alt, caption, loading = "lazy" } = Astro.props;
+
+// The full size picture that a click opens. Its address comes from Astro, so
+// that it has the base path, both in "npm run dev" and on GitHub Pages.
+const full = await getImage({ src });
+---
+
+<figure class="screen-shot">
+  <a href={full.src}>
+    <Image src={src} alt={alt} loading={loading} />
+  </a>
+  <figcaption>{caption}</figcaption>
+</figure>
