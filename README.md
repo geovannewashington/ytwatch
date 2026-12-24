@@ -53,3 +53,7 @@ ytwatch lofi radio
 ## License
 
 [MIT](LICENSE). Issues and pull requests are welcome.
+
+## Star history
+
+[![Star History Chart](https://api.star-history.com/svg?repos=geovannewashington/ytwatch&type=Date)](https://star-history.com/#geovannewashington/ytwatch&Date)
