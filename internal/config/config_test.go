@@ -287,27 +287,21 @@ func TestParseUIAnimations(t *testing.T) {
 	}
 }
 
-// The config block of README.md is meant to be copied as it is, so it must
+// The config of the docs website is meant to be copied as it is, so it must
 // parse and must equal the defaults (except [search], which shows an example).
-func TestReadmeConfigParsesAndMatchesTheDefaults(t *testing.T) {
-	data, err := os.ReadFile("../../README.md")
+func TestDocumentedConfigParsesAndMatchesTheDefaults(t *testing.T) {
+	block, err := os.ReadFile("../../website/src/config.toml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, section, _ := strings.Cut(string(data), "\n## Configuration\n")
-	_, after, ok := strings.Cut(section, "```toml\n")
-	if !ok {
-		t.Fatal("no toml block in README.md")
-	}
-	block, _, _ := strings.Cut(after, "```")
-	cfg, err := Parse(block)
+	cfg, err := Parse(string(block))
 	if err != nil {
 		t.Fatalf("the documented config does not parse: %v", err)
 	}
 	want := Default()
 	if cfg.General != want.General || cfg.Chat != want.Chat || cfg.Download.Dir != want.Download.Dir ||
 		cfg.Download.VideoFormat != want.Download.VideoFormat || cfg.Download.AudioFormat != want.Download.AudioFormat ||
-		cfg.History != want.History || cfg.Cache != want.Cache || cfg.UI != want.UI {
+		cfg.History != want.History || cfg.Later != want.Later || cfg.Cache != want.Cache || cfg.UI != want.UI {
 		t.Errorf("the documented config differs from the defaults:\n got %+v\nwant %+v", cfg, want)
 	}
 	if cfg.MPV.Workspace != "" || cfg.MPV.CookiesFromBrowser != "" || len(cfg.MPV.Args) != 0 {

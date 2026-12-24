@@ -33,7 +33,7 @@ func planInstall(missing []string, lookPath func(string) (string, error)) instal
 
 	return installPlan{notes: []string{
 		"Install with your package manager: " + strings.Join(missing, ", "),
-		"(ytwatch knows pacman and apt; see the README for other systems.)",
+		"(ytwatch knows pacman and apt; see the docs for other systems.)",
 	}}
 }
 
