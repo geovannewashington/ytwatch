@@ -368,7 +368,8 @@ marked ones) for later, and `w` on a saved video removes it. Saved videos have a
 later") or `ytwatch later` opens the list, newest first. To save a video a friend sent you, paste the link in the search
 line, press `Enter` and then `w` on it.
 
-The list holds 20 videos at most, so it doesn't fill up with videos you will never watch. Press `X` in the list to empty it (it asks first). A video leaves the list by
+The list holds 30 videos, so it doesn't fill up with videos you will never watch. Change it with
+`max_videos` under `[later]` (up to 500). Press `X` in the list to empty it (it asks first). A video leaves the list by
 itself when you watch it to the end. Set `remove_watched = false` under `[later]` to keep it until you remove it. This
 needs `resume = true` under `[history]`, because that is how ytwatch knows how far you got. The list is the file
 `~/.local/state/ytwatch/later.json`, and it is not synced with your YouTube account.
@@ -588,6 +589,7 @@ resume = true                 # remember where you stopped in each video (needs 
 notify = true                 # a desktop notification (notify-send) when R finds new videos
 
 [later]
+max_videos = 30               # how many videos the list holds, 1 to 500
 remove_watched = true         # a saved video leaves the list when you watch it to the end (needs resume = true)
 
 [ui]

@@ -13,8 +13,12 @@ import (
 )
 
 const (
-	// Limit is how many videos the list holds.
-	Limit = 20
+	// DefaultLimit is how many videos the list holds, unless [later]
+	// max_videos says another number.
+	DefaultLimit = 30
+
+	// MaxLimit is the biggest number max_videos takes.
+	MaxLimit = 500
 
 	// maxFileSize bounds what is read from the file.
 	maxFileSize = 1 << 20
@@ -55,7 +59,8 @@ func Path() string {
 
 // Load reads the list, the newest video first. A file that is missing or broken
 // gives an empty list, and an entry that is not safe is skipped. A file with
-// more than Limit videos keeps the newest.
+// more than MaxLimit videos keeps the newest. The limit of the user is not
+// applied here: a smaller max_videos must not delete what is saved.
 func Load(path string) []Entry {
 	if path == "" {
 		return nil
@@ -87,8 +92,8 @@ func Load(path string) []Entry {
 		entries = append(entries, entry)
 	}
 
-	if len(entries) > Limit {
-		entries = entries[:Limit]
+	if len(entries) > MaxLimit {
+		entries = entries[:MaxLimit]
 	}
 
 	return entries
@@ -115,12 +120,12 @@ func Has(entries []Entry, id string) bool {
 }
 
 // Add puts entry first. It reports false, and changes nothing, when the video
-// is not there yet and the list is full. A video that is there is left as it is.
-func Add(entries []Entry, entry Entry) ([]Entry, bool) {
+// is not there yet and the list has limit videos or more. A video that is there is left as it is.
+func Add(entries []Entry, entry Entry, limit int) ([]Entry, bool) {
 	if Has(entries, entry.ID) {
 		return entries, true
 	}
-	if len(entries) >= Limit {
+	if len(entries) >= limit {
 		return entries, false
 	}
 

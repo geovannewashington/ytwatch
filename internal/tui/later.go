@@ -119,7 +119,7 @@ func (m *Model) toggleLater() {
 			m.later, ok = later.Add(m.later, later.Entry{
 				ID: v.ID, Title: v.Title, Channel: v.Channel, Duration: v.Duration,
 				Short: v.IsShort(), Added: m.now().Unix(),
-			})
+			}, m.cfg.Later.MaxVideos)
 			full = full || !ok
 		}
 	}
@@ -129,12 +129,12 @@ func (m *Model) toggleLater() {
 		return
 	}
 
-	left := fmt.Sprintf("%d of %d", len(m.later), later.Limit)
+	left := fmt.Sprintf("%d of %d", len(m.later), m.cfg.Later.MaxVideos)
 	switch {
 	case allSaved:
 		m.status = "Removed from " + laterTitle + noteMark + left
 	case full:
-		m.status = laterTitle + " is full" + noteMark + fmt.Sprintf("%d videos at most, w on a saved video removes it", later.Limit)
+		m.status = laterTitle + " is full" + noteMark + fmt.Sprintf("%d videos at most, w on a saved video removes it", m.cfg.Later.MaxVideos)
 	default:
 		m.status = "Saved for later" + noteMark + left + ", gl opens the list"
 	}

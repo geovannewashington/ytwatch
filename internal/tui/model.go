@@ -4428,7 +4428,7 @@ func (m *Model) renderFooter() string {
 		segments = append([]segment{{"● " + strings.SplitN(text, " ", 2)[0] + " new", 3}}, segments...)
 	}
 	if len(m.later) > 0 {
-		segments = append([]segment{{fmt.Sprintf("★ %d/%d saved", len(m.later), later.Limit), 5}}, segments...)
+		segments = append([]segment{{fmt.Sprintf("★ %d/%d saved", len(m.later), m.cfg.Later.MaxVideos), 5}}, segments...)
 	}
 	if !m.mouseOn {
 		segments = append([]segment{{"mouse off", 4}}, segments...)

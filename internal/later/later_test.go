@@ -7,30 +7,30 @@ import (
 	"testing"
 )
 
-func TestAddPutsTheNewestFirstAndStopsAtTheLimit(t *testing.T) {
+func TestAddPutsTheNewestFirstAndStopsAtTheDefaultLimit(t *testing.T) {
 	var list []Entry
-	for i := 0; i < Limit; i++ {
+	for i := 0; i < DefaultLimit; i++ {
 		var ok bool
-		list, ok = Add(list, Entry{ID: "video" + strings.Repeat("a", i+1)})
+		list, ok = Add(list, Entry{ID: "video" + strings.Repeat("a", i+1)}, DefaultLimit)
 		if !ok {
 			t.Fatalf("video %d was refused", i)
 		}
 	}
-	if list[0].ID != "video"+strings.Repeat("a", Limit) {
+	if list[0].ID != "video"+strings.Repeat("a", DefaultLimit) {
 		t.Errorf("the newest is not first: %q", list[0].ID)
 	}
 
-	same, ok := Add(list, Entry{ID: list[3].ID})
-	if !ok || len(same) != Limit {
+	same, ok := Add(list, Entry{ID: list[3].ID}, DefaultLimit)
+	if !ok || len(same) != DefaultLimit {
 		t.Error("a video that is there is not added twice, and is not refused")
 	}
 
-	full, ok := Add(list, Entry{ID: "one_more_id"})
-	if ok || len(full) != Limit || Has(full, "one_more_id") {
+	full, ok := Add(list, Entry{ID: "one_more_id"}, DefaultLimit)
+	if ok || len(full) != DefaultLimit || Has(full, "one_more_id") {
 		t.Error("an 11th video must be refused")
 	}
 
-	if got := Remove(list, list[0].ID); len(got) != Limit-1 || Has(got, list[0].ID) {
+	if got := Remove(list, list[0].ID); len(got) != DefaultLimit-1 || Has(got, list[0].ID) {
 		t.Error("Remove did not remove it")
 	}
 }

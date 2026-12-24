@@ -54,7 +54,7 @@ func TestTheFooterShowsWhatRunsAndWhatChangesTheResultsAndDropsTheLeastImportant
 	m.refreshing = 1
 
 	footer := ansi.Strip(m.renderFooter())
-	for _, want := range []string{"720p", "♪ audio", "mouse off", "★ 2/20 saved", "● 2 new", "⟳ refreshing", "1/2"} {
+	for _, want := range []string{"720p", "♪ audio", "mouse off", "★ 2/30 saved", "● 2 new", "⟳ refreshing", "1/2"} {
 		if !strings.Contains(footer, want) {
 			t.Errorf("the footer lacks %q: %q", want, footer)
 		}

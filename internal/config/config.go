@@ -19,6 +19,8 @@ import (
 	"github.com/geovannewashington/ytwatch/internal/media"
 	"github.com/geovannewashington/ytwatch/internal/quality"
 	"github.com/geovannewashington/ytwatch/internal/theme"
+
+	"github.com/geovannewashington/ytwatch/internal/later"
 )
 
 type Config struct {
@@ -108,8 +110,10 @@ type History struct {
 
 // Later configures the Watch later list. RemoveWatched takes a saved video out
 // of the list when it was played to its end (it needs History.Resume, which
-// is what tells how far each video went).
+// is what tells how far each video went). MaxVideos is how many videos the list
+// holds.
 type Later struct {
+	MaxVideos     int
 	RemoveWatched bool
 }
 
@@ -277,7 +281,7 @@ func Default() Config {
 		Chat:     Chat{Enabled: true},
 		Download: Download{Dir: "~/Downloads/ytwatch", VideoFormat: "mp4", AudioFormat: "m4a"},
 		History:  History{Enabled: true, MaxAgeDays: 30, MaxEntries: 100, Resume: true},
-		Later:    Later{RemoveWatched: true},
+		Later:    Later{MaxVideos: later.DefaultLimit, RemoveWatched: true},
 		Subs:     Subs{Notify: true},
 		Preview:  Preview{HideOnBlur: true},
 		Cache:    Cache{MaxAgeDays: 7, MaxSizeMB: 100},
@@ -476,6 +480,8 @@ func (c *Config) set(section, key, raw string) error {
 	case "subs.notify":
 		c.Subs.Notify, err = strconv.ParseBool(raw)
 
+	case "later.max_videos":
+		c.Later.MaxVideos, err = parseBoundedInt(raw, later.MaxLimit)
 	case "later.remove_watched":
 		c.Later.RemoveWatched, err = strconv.ParseBool(raw)
 

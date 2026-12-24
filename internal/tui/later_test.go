@@ -58,18 +58,18 @@ func TestWSavesAndRemovesTheSelectedVideoAndMarksIt(t *testing.T) {
 }
 
 func TestTheListStopsAtTheLimitAndSaysSo(t *testing.T) {
-	m := laterModel(t, later.Limit+2)
-	for i := 0; i < later.Limit; i++ {
+	m := laterModel(t, later.DefaultLimit+2)
+	for i := 0; i < later.DefaultLimit; i++ {
 		m.selected = i
 		typeKey(m, "w")
 	}
-	if len(m.later) != later.Limit {
-		t.Fatalf("saved %d, want %d", len(m.later), later.Limit)
+	if len(m.later) != later.DefaultLimit {
+		t.Fatalf("saved %d, want %d", len(m.later), later.DefaultLimit)
 	}
 
-	m.selected = later.Limit
+	m.selected = later.DefaultLimit
 	typeKey(m, "w")
-	if len(m.later) != later.Limit || m.isLater(m.items[later.Limit].ID) || !strings.Contains(m.status, "full") {
+	if len(m.later) != later.DefaultLimit || m.isLater(m.items[later.DefaultLimit].ID) || !strings.Contains(m.status, "full") {
 		t.Errorf("the list is full: saved %d, status %q", len(m.later), m.status)
 	}
 }
@@ -263,6 +263,22 @@ func TestXEmptiesTheListOnlyAfterAYes(t *testing.T) {
 	typeKey(m, "X", "y")
 	if len(m.later) != 0 || len(later.Load(m.laterPath)) != 0 || m.listTitle == laterTitle {
 		t.Errorf("the list was not emptied: %v, title %q", m.later, m.listTitle)
+	}
+}
+
+func TestASmallerMaxVideosKeepsWhatIsSaved(t *testing.T) {
+	m := laterModel(t, 3)
+	typeKey(m, "w")
+	m.selected = 1
+	typeKey(m, "w")
+
+	m.cfg.Later.MaxVideos = 1
+	m.SetLater(m.laterPath)
+	m.selected = 2
+	typeKey(m, "w")
+
+	if len(later.Load(m.laterPath)) != 2 || !strings.Contains(m.status, "full") {
+		t.Errorf("both stay and no more fit: %v, status %q", m.later, m.status)
 	}
 }
 
