@@ -1,0 +1,293 @@
+---
+// The whole documentation is this one page. Keep it short: say what a thing
+// does and which key does it.
+import { Image } from "astro:assets";
+import { Code } from "astro:components";
+
+import "../styles/global.css";
+import config from "../config.toml?raw";
+
+import mainShot from "../../../docs/assets/ytwatch-main.png";
+import commentsShot from "../../../docs/assets/ytwatch-comments.png";
+import downloadsShot from "../../../docs/assets/ytwatch-downloads.png";
+import themeShot from "../../../docs/assets/ytwatch-gruvbox.png";
+
+// The side menu. Each id is the id of a heading below.
+const sections = [
+  { id: "install", name: "Install" },
+  { id: "start", name: "Getting started" },
+  { id: "keys", name: "Keys" },
+  { id: "features", name: "Features" },
+  { id: "config", name: "Configuration" },
+  { id: "troubleshooting", name: "Troubleshooting" },
+  { id: "faq", name: "FAQ" },
+];
+
+const keys = [
+  ["j k, gg G, 5j", "Move, as in Vim"],
+  ["i  /  f  r", "Search, filter the results, search filters, search again"],
+  ["Enter  s", "Play, play from the start"],
+  ["Space  V", "Mark one result, mark a range"],
+  ["Q  a", "Quality, audio only"],
+  ["d  D", "Download, downloads panel"],
+  ["w  gl  X", "Save for later, open the list, empty it"],
+  ["S  gf  R  A", "Follow, followed channels, refresh, mark all seen"],
+  ["c  B  C", "Open the channel, browse a playlist, read comments"],
+  ["T  Y", "Save the transcript, copy it"],
+  ["o  y", "Open a link, copy it (3o for link 3 of the description)"],
+  ["gh  u", "History, undo"],
+  ["t  m", "Try a theme, mouse on or off"],
+  ["Esc  q  ?", "Back, quit, all the keys"],
+];
+
+const summarize = `ytwatch transcript "https://youtu.be/ID" | claude -p "Summarize this video in 5 points" --model haiku`;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="A calm way to find and watch YouTube from your terminal" />
+    <title>ytwatch docs</title>
+  </head>
+
+  <body>
+    <div class="page">
+      <nav>
+        {sections.map((section) => <a href={`#${section.id}`}>{section.name}</a>)}
+        <a href="https://github.com/geovannewashington/ytwatch">GitHub</a>
+      </nav>
+
+      <main>
+        <h1>ytwatch 🌼</h1>
+
+        <p>
+          A calm way to find and watch YouTube from your terminal. It is also its own YouTube RSS
+          feed reader. No account, no ads, no algorithm.
+        </p>
+
+        <Image src={mainShot} alt="Search results with the preview of the selected video" loading="eager" />
+
+        <h2 id="install">Install</h2>
+
+        <Code lang="sh" code="curl -fsSL https://github.com/geovannewashington/ytwatch/releases/latest/download/install.sh | sh" />
+
+        <p>Or pick another way:</p>
+
+        <Code
+          lang="sh"
+          code={`# Arch Linux (AUR), packaged by the community
+yay -S ytwatch-bin
+
+# Go 1.23 or newer
+go install github.com/geovannewashington/ytwatch/cmd/ytwatch@latest
+
+# From source
+git clone https://github.com/geovannewashington/ytwatch.git
+cd ytwatch && make install`}
+        />
+
+        <p>
+          To update, run <code>ytwatch update</code>. With the AUR, use your AUR helper. From
+          source, run <code>git pull && make install</code>.
+        </p>
+
+        <h3>Dependencies</h3>
+
+        <p>
+          You need <code>yt-dlp</code>, <code>mpv</code> and <code>ffmpeg</code>. Keep
+          <code>yt-dlp</code> up to date. On Debian and Ubuntu, install it with
+          <code>pipx install yt-dlp</code>. Outside Arch you may also need <code>deno</code> or
+          <code>nodejs</code>.
+        </p>
+
+        <p>Optional:</p>
+
+        <ul>
+          <li>A web browser: links and live chat.</li>
+          <li><code>wl-clipboard</code> (Wayland), <code>xclip</code> or <code>xsel</code> (X11): copy links.</li>
+          <li><code>ueberzugpp</code>: sharp thumbnails outside kitty and Ghostty.</li>
+          <li><code>libnotify</code>: a notification for new videos.</li>
+          <li><code>wmctrl</code>: workspaces on X11 (not needed on i3).</li>
+          <li>A Nerd Font: small icons.</li>
+        </ul>
+
+        <p><code>ytwatch doctor</code> shows what is missing.</p>
+
+        <h2 id="start">Getting started</h2>
+
+        <Code
+          lang="sh"
+          code={`ytwatch                      # start at the search line
+ytwatch lofi radio           # search
+ytwatch -t live dark souls   # only live streams
+ytwatch --cc -a edm songs    # Creative Commons, audio only
+ytwatch continue             # keep watching the last video
+ytwatch history              # what you played
+ytwatch later                # videos you saved
+ytwatch subs                 # channels you follow`}
+        />
+
+        <p>
+          A link to a video, playlist or channel also works. <code>ytwatch --help</code> lists every
+          option.
+        </p>
+
+        <h2 id="keys">Keys</h2>
+
+        <table>
+          <tbody>
+            {
+              keys.map(([key, action]) => (
+                <tr>
+                  <td><code>{key}</code></td>
+                  <td>{action}</td>
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+
+        <p>The mouse works too: click, double click, wheel and drag.</p>
+
+        <h2 id="features">Features</h2>
+
+        <h3>Follow channels (RSS)</h3>
+
+        <p>
+          <code>S</code> follows a channel, <code>gf</code> lists them and <code>R</code> gets new
+          videos, marked <code>NEW</code>. <code>x</code> hides the Shorts of one channel. You can
+          follow 50 channels. A feed holds only the 15 newest videos.
+        </p>
+
+        <h3>Transcripts and AI summaries</h3>
+
+        <p>
+          <code>T</code> saves the transcript and <code>Y</code> copies it. You can also pipe it to
+          an LLM:
+        </p>
+
+        <Code lang="sh" code={summarize} />
+
+        <p>
+          The text goes to whatever you pipe it to. Captions are written by strangers, so do not
+          pipe them into a tool that can run commands.
+        </p>
+
+        <h3>Playing</h3>
+
+        <p>
+          ytwatch remembers where you stopped, and mpv keeps playing if you quit. The default
+          quality is the best your biggest screen can show. Subtitles start off: turn them on with
+          the <code>CC</code> button. Mark several videos with <code>Space</code> to play or
+          download them together.
+        </p>
+
+        <h3>Watch later</h3>
+
+        <p>
+          <code>w</code> saves a video and <code>gl</code> opens the list. A video leaves the list
+          when you finish it. <code>X</code> empties the list.
+        </p>
+
+        <h3>Comments</h3>
+
+        <p>
+          <code>C</code> opens them beside the preview. <code>Enter</code> folds replies and
+          <code>/</code> searches.
+        </p>
+
+        <Image src={commentsShot} alt="The comments of a video beside its preview" />
+
+        <h3>Live chat</h3>
+
+        <p>Live streams and past streams open their chat in your browser, in sync with the video.</p>
+
+        <h3>Downloads</h3>
+
+        <p>
+          <code>d</code> downloads, <code>D</code> shows the panel, where you can pause and resume.
+        </p>
+
+        <Image src={downloadsShot} alt="The downloads panel" />
+
+        <h3>Themes and workspaces</h3>
+
+        <p>
+          <code>t</code> previews color themes. Tiling window manager users can send videos to a
+          workspace with <code>workspace = "3"</code> under <code>[mpv]</code>. Works on sway, i3,
+          Hyprland, niri, bspwm and X11.
+        </p>
+
+        <Image src={themeShot} alt="ytwatch with the gruvbox theme" />
+
+        <h2 id="config">Configuration</h2>
+
+        <p>
+          The file is <code>~/.config/ytwatch/config.toml</code>. Write only what you want to
+          change.
+        </p>
+
+        <details>
+          <summary>Every option, with its default</summary>
+          <Code lang="toml" code={config} />
+        </details>
+
+        <h2 id="troubleshooting">Troubleshooting</h2>
+
+        <details>
+          <summary>Playback fails, or "Sign in to confirm you're not a bot"</summary>
+          <p>
+            Update <code>yt-dlp</code> and <code>mpv</code>. If it still fails, set
+            <code>cookies_from_browser = "firefox"</code> under <code>[mpv]</code>. This reads your
+            browser cookies, so use a separate account if you can.
+          </p>
+        </details>
+
+        <details>
+          <summary>No subtitles</summary>
+          <p>
+            Set your language under <code>[mpv]</code>, for example
+            <code>subtitles = "pt-BR,en"</code>. YouTube sometimes refuses captions for a while
+            (HTTP 429): try again later.
+          </p>
+        </details>
+
+        <details>
+          <summary>Blocky or missing thumbnails</summary>
+          <p>
+            Install <code>ueberzugpp</code>, or use kitty or Ghostty. In tmux, add
+            <code>set -g allow-passthrough on</code> and <code>set -g focus-events on</code>.
+          </p>
+        </details>
+
+        <details>
+          <summary>The thumbnail is a tiled window on Hyprland</summary>
+          <p>Make it float with a window rule:</p>
+          <Code lang="ini" code="windowrule = float, class:^(ueberzugpp_.*)$" />
+        </details>
+
+        <details>
+          <summary>Boxes instead of icons</summary>
+          <p>Use a Nerd Font in your terminal.</p>
+        </details>
+
+        <h2 id="faq">FAQ</h2>
+
+        <details>
+          <summary>Can I log in with my Google account?</summary>
+          <p>
+            No, on purpose. ytwatch would have to keep a secret that opens your whole account.
+            History, saved videos and followed channels are local files.
+          </p>
+        </details>
+
+        <details>
+          <summary>Which systems are supported?</summary>
+          <p>Linux (amd64 and arm64). It ran on macOS once, but no promises.</p>
+        </details>
+      </main>
+    </div>
+  </body>
+</html>

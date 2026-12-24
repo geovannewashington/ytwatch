@@ -1,0 +1,131 @@
+/* Colors follow the light or dark setting of the system. */
+:root {
+  color-scheme: light dark;
+
+  --background: light-dark(#fdfdfc, #16171a);
+  --text: light-dark(#22242a, #dcdee3);
+  --muted: light-dark(#63666f, #989ca6);
+  --border: light-dark(#e4e4e0, #2c2e34);
+  --code: light-dark(#f2f2ee, #202227);
+  --accent: light-dark(#2f7d32, #a6e3a1);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+  font: 17px/1.6 system-ui, sans-serif;
+}
+
+a {
+  color: var(--accent);
+}
+
+/* One column on small screens, a side menu on wide ones. */
+.page {
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 4rem;
+}
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  font-size: 0.95rem;
+}
+
+nav a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+nav a:hover {
+  color: var(--accent);
+}
+
+main {
+  min-width: 0; /* lets wide code blocks scroll instead of stretching */
+}
+
+@media (min-width: 56rem) {
+  .page {
+    display: grid;
+    grid-template-columns: 11rem 1fr;
+    gap: 3rem;
+  }
+
+  nav {
+    position: sticky;
+    top: 2rem;
+    flex-direction: column;
+    align-self: start;
+  }
+}
+
+h1 {
+  margin: 0;
+}
+
+h2 {
+  margin-top: 3rem;
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid var(--border);
+}
+
+h3 {
+  margin-top: 2rem;
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+
+code {
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+  background: var(--code);
+  font-size: 0.9em;
+}
+
+pre {
+  overflow-x: auto;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--code);
+}
+
+/* A code block has its own colors: no inline code box inside it. */
+pre code {
+  padding: 0;
+  background: none;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 0.4rem 0.6rem;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+details {
+  margin: 0.75rem 0;
+}
