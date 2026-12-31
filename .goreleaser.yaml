@@ -42,6 +42,9 @@ release:
     - glob: install.sh
 
 changelog:
+  # Asks GitHub for the commits, so each line ends with the @name of its author.
+  # GitHub shows the people a release mentions as contributors, with avatars.
+  use: github
   sort: asc
   filters:
     exclude:
