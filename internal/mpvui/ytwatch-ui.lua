@@ -110,6 +110,16 @@ local last_thumb = nil
 
 local function now() return mp.get_time() end
 
+-- The controls are drawn 30 times a second only while something moves: a fade,
+-- the mouse, a menu. kick starts that, and tick stops it again.
+local FAST, SLOW = 1 / 30, 0.25 -- seconds between two ticks
+local fast_timer, fast_until = nil, 0
+
+local function kick()
+    fast_until = now() + 0.3
+    if fast_timer and not fast_timer:is_enabled() then fast_timer:resume() end
+end
+
 local function osd_size()
     local w, h = mp.get_osd_size()
     if (not w or w <= 0) and opts.size ~= "" then
@@ -758,6 +768,7 @@ end
 local function notify(text_, seconds)
     state.notice = { text = tostring(text_):gsub("[%c]", " "):sub(1, 120), until_time = now() + seconds }
     state.last_move = now()
+    kick()
 end
 
 local menu_keys = {} -- names of the key bindings that the open menu holds
@@ -1083,10 +1094,14 @@ local function render()
     draw_menu(parts, l)
     draw_notice(parts, l)
 
-    overlay.res_x, overlay.res_y = W, H
-    overlay.data = table.concat(parts, "\n")
-    overlay:update()
-    dump(parts)
+    -- mpv draws the picture again for every update, also while it is paused.
+    local drawn = table.concat(parts, "\n")
+    if drawn ~= overlay.data or overlay.res_x ~= W or overlay.res_y ~= H then
+        overlay.res_x, overlay.res_y = W, H
+        overlay.data = drawn
+        overlay:update()
+        dump(parts)
+    end
 end
 
 ------------------------------------------------------------------------------
@@ -1094,6 +1109,7 @@ end
 
 local function wake()
     state.last_move = now()
+    kick()
 end
 
 local function update_target()
@@ -1101,6 +1117,16 @@ local function update_target()
     local recent = now() - state.last_move < 2.5
     state.target = (state.paused or state.dragging or recent or near_controls or state.menu_open
         or (state.notice ~= nil and now() < state.notice.until_time)) and 1 or 0
+end
+
+-- moving tells whether the next frame is likely to look different.
+local function moving()
+    if state.visibility ~= state.target or now() < fast_until then return true end
+    if state.visibility <= 0 then return false end
+    if state.dragging or state.hover_bar or state.menu_open then return true end
+
+    -- The bar of a short video moves several pixels between two slow ticks.
+    return not state.paused and state.duration > 0 and W / state.duration * state.speed * SLOW > 1
 end
 
 local function tick()
@@ -1120,6 +1146,12 @@ local function tick()
 
     if state.visibility > 0 or before > 0 then
         render()
+    end
+
+    if moving() then
+        fast_timer:resume()
+    else
+        fast_timer:kill()
     end
 end
 
@@ -1170,13 +1202,13 @@ mp.observe_property("duration", "number", function(_, v)
     end
 end)
 mp.observe_property("pause", "bool", function(_, v) state.paused = v and true or false; wake() end)
-mp.observe_property("volume", "number", function(_, v) state.volume = v or 100 end)
-mp.observe_property("speed", "number", function(_, v) state.speed = (type(v) == "number" and v > 0) and v or 1 end)
-mp.observe_property("mute", "bool", function(_, v) state.mute = v and true or false end)
-mp.observe_property("fullscreen", "bool", function(_, v) state.fullscreen = v and true or false end)
+mp.observe_property("volume", "number", function(_, v) state.volume = v or 100; kick() end)
+mp.observe_property("speed", "number", function(_, v) state.speed = (type(v) == "number" and v > 0) and v or 1; kick() end)
+mp.observe_property("mute", "bool", function(_, v) state.mute = v and true or false; kick() end)
+mp.observe_property("fullscreen", "bool", function(_, v) state.fullscreen = v and true or false; kick() end)
 mp.observe_property("playlist-count", "number", function(_, v) state.playlist = v or 1 end)
-mp.observe_property("sub-visibility", "bool", function(_, v) state.sub_visible = v and true or false end)
-mp.observe_property("sid", "native", function(_, v) state.sid = (type(v) == "number") and v or false end)
+mp.observe_property("sub-visibility", "bool", function(_, v) state.sub_visible = v and true or false; kick() end)
+mp.observe_property("sid", "native", function(_, v) state.sid = (type(v) == "number") and v or false; kick() end)
 mp.observe_property("chapter-list", "native", function(_, v)
     local chapters = {}
     if type(v) == "table" then
@@ -1370,11 +1402,14 @@ mp.add_periodic_timer(30, function()
     mp.command("write-watch-later-config")
 end)
 
-mp.add_periodic_timer(1 / 30, function()
+local function safe_tick()
     local ok, err = pcall(tick)
     if not ok then
         mp.msg.error("ytwatch-ui: " .. tostring(err))
     end
-end)
+end
+
+fast_timer = mp.add_periodic_timer(FAST, safe_tick)
+mp.add_periodic_timer(SLOW, safe_tick) -- the time, and what changes by itself
 
 wake()
