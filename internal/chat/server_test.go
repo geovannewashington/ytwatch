@@ -8,11 +8,38 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 type fixedSnapshot Snapshot
 
-func (f fixedSnapshot) Snapshot(int) Snapshot { return Snapshot(f) }
+func (f fixedSnapshot) SnapshotFrom(_ int, from time.Duration) Snapshot {
+	kept := f.Messages
+	f.Messages = nil
+	for _, m := range kept {
+		if m.Time >= from.Seconds() {
+			f.Messages = append(f.Messages, m)
+		}
+	}
+
+	return Snapshot(f)
+}
+
+func TestThePageGetsOnlyTheMessagesItDoesNotHave(t *testing.T) {
+	server := newServer(t, Snapshot{Messages: []Message{{ID: "old", Time: 1}, {ID: "same", Time: 2.5}, {ID: "new", Time: 3}}})
+
+	for query, want := range map[string]int{
+		"": 3, "?from=2.5": 2, "?from=9": 0,
+		"?from=NaN": 3, "?from=1e300": 3, "?from=-Inf": 3, "?from=x": 3,
+	} {
+		_, body := get(t, server.URL+"messages"+query, "")
+
+		var got Snapshot
+		if err := json.Unmarshal([]byte(body), &got); err != nil || len(got.Messages) != want {
+			t.Errorf("%q: %d messages, want %d (%v)", query, len(got.Messages), want, err)
+		}
+	}
+}
 
 func get(t *testing.T, url, host string) (*http.Response, string) {
 	t.Helper()

@@ -6,8 +6,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,9 +19,12 @@ import (
 // maxShown is how many messages the page gets at a time.
 const maxShown = 200
 
+// maxVideoSeconds is more than any video takes, and fits in a time.Duration.
+const maxVideoSeconds = 1e9
+
 // Snapshotter is what the server shows. A *Session is one.
 type Snapshotter interface {
-	Snapshot(limit int) Snapshot
+	SnapshotFrom(limit int, from time.Duration) Snapshot
 }
 
 // Server serves the chat page to the browser window that ytwatch opens.
@@ -106,7 +111,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	case "":
 		s.page(w)
 	case "messages":
-		s.messages(w)
+		s.messages(w, from(r))
 	default:
 		http.NotFound(w, r)
 	}
@@ -129,7 +134,18 @@ func (s *Server) page(w http.ResponseWriter) {
 	_, _ = w.Write([]byte(strings.ReplaceAll(pageHTML, "{{nonce}}", nonce)))
 }
 
-func (s *Server) messages(w http.ResponseWriter) {
+// from is the time in the video, in seconds, of the newest message that the page
+// has. Without a usable one the page gets all messages.
+func from(r *http.Request) time.Duration {
+	seconds, err := strconv.ParseFloat(r.URL.Query().Get("from"), 64)
+	if err != nil || math.IsNaN(seconds) || math.Abs(seconds) > maxVideoSeconds {
+		return math.MinInt64
+	}
+
+	return time.Duration(seconds * float64(time.Second))
+}
+
+func (s *Server) messages(w http.ResponseWriter, from time.Duration) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(s.source.Snapshot(maxShown))
+	_ = json.NewEncoder(w).Encode(s.source.SnapshotFrom(maxShown, from))
 }

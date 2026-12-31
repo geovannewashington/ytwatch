@@ -359,7 +359,11 @@ type Snapshot struct {
 
 // Snapshot returns up to limit messages, the newest last, that are said by the
 // time mpv is at, and the ones in the next moments (see ahead).
-func (s *Session) Snapshot(limit int) Snapshot {
+func (s *Session) Snapshot(limit int) Snapshot { return s.SnapshotFrom(limit, math.MinInt64) }
+
+// SnapshotFrom is Snapshot without the messages that are said before from,
+// which the page has already.
+func (s *Session) SnapshotFrom(limit int, from time.Duration) Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -374,9 +378,15 @@ func (s *Session) Snapshot(limit int) Snapshot {
 	// messages is sorted by time, so the ones to show are a prefix.
 	upTo := s.pos + ahead
 	shown := sort.Search(len(s.messages), func(i int) bool { return s.messages[i].Offset > upTo })
+	empty := true
 	for _, message := range s.messages[max(0, shown-limit):shown] {
 		if message.Kind == youtube.ChatText && len(message.Runs) == 0 {
 			continue // nothing to show
+		}
+
+		empty = false
+		if message.Offset < from {
+			continue
 		}
 
 		snapshot.Messages = append(snapshot.Messages, page(message))
@@ -389,9 +399,9 @@ func (s *Session) Snapshot(limit int) Snapshot {
 		snapshot.Status = "Waiting for the video to start..."
 	case s.err != "":
 		snapshot.Status = "Could not load the chat, trying again..."
-	case len(snapshot.Messages) == 0 && (s.loading || !s.started):
+	case empty && (s.loading || !s.started):
 		snapshot.Status = "Loading the chat..."
-	case len(snapshot.Messages) == 0:
+	case empty:
 		snapshot.Status = "No messages yet at this time."
 	}
 

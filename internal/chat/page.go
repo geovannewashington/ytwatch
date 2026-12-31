@@ -95,6 +95,9 @@ header b { font-size: 12px; letter-spacing: .08em; }
   var SEEK = 3;          // seconds: a jump forward this big in the clock is a seek
   var BACK = 1;          // seconds: a jump back this big is a seek too
   var EXTRAPOLATE = 0.5; // seconds: the longest the clock runs without news from mpv
+  var POLL = 250;        // milliseconds between two questions while playing
+  var POLL_PAUSED = 500; // while paused, or without an answer
+  var POLL_ENDED = 5000; // after the end
   var MAX_ROWS = 400;    // rows kept on the page
   var ANIMATED = 8;      // rows of one batch that animate, the rest are placed at once
   var list = document.getElementById("list");
@@ -106,7 +109,7 @@ header b { font-size: 12px; letter-spacing: .08em; }
   var seen = Object.create(null);   // ids that are on the page or waiting for their time
   var pending = [];                 // messages waiting for their time, by time
   var clock = { known: false, pos: 0, at: 0, playing: false, speed: 1 };
-  var busy = false;
+  var newest = null;                // the time of the newest message that came
   var stuck = true;                 // follow the newest message until the user scrolls up
   var autoUntil = 0;                // our own scrolling, which the scroll handler must not take for the user's
 
@@ -276,6 +279,7 @@ header b { font-size: 12px; letter-spacing: .08em; }
     list.textContent = "";
     pending = [];
     seen = Object.create(null);
+    newest = null;
     seq = 0;
     more.classList.remove("on");
     stuck = true;
@@ -287,13 +291,18 @@ header b { font-size: 12px; letter-spacing: .08em; }
       if (seen[id]) return;
       seen[id] = true;
       pending.push(m);
+      if (newest === null || m.t > newest) newest = m.t;
     });
     pending.sort(function (a, b) { return a.t - b.t; });
   }
 
+  // render shows an answer. It returns false when the time jumped: the answer
+  // then lacks the messages before the ones the page had, so it asks again.
   function render(data) {
     var before = clockNow();
-    if (clock.known && (data.time - before > SEEK || before - data.time > BACK)) clear();
+    var jumped = clock.known && (data.time - before > SEEK || before - data.time > BACK);
+    var partial = jumped && newest !== null;
+    if (jumped) clear();
 
     clock.playing = !data.ended && !data.paused;
     clock.pos = data.time;
@@ -303,25 +312,41 @@ header b { font-size: 12px; letter-spacing: .08em; }
 
     document.title = "Chat replay - " + data.title;
     titleEl.textContent = data.title;
-    clockEl.textContent = stamp(data.time);
+    showClock(data.time);
     statusEl.textContent = data.status;
+
+    if (partial) return false;
 
     take(data.messages);
     reveal();
+    return true;
   }
 
+  // The time is written only when it changes, or the browser draws 60 times a
+  // second.
+  var shownClock = "";
+  function showClock(seconds) {
+    var text = stamp(seconds);
+    if (text !== shownClock) { shownClock = text; clockEl.textContent = text; }
+  }
+
+  // poll asks for the messages from the newest one on (some have the same time,
+  // and seen drops the ones that are here), and plans the next question.
   function poll() {
-    if (busy) return;
-    busy = true;
-    fetch("messages", { cache: "no-store" })
+    var wait = POLL;
+    fetch(newest === null ? "messages" : "messages?from=" + newest, { cache: "no-store" })
       .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
-      .then(render)
-      .catch(function () { statusEl.textContent = "Lost the connection to ytwatch."; })
-      .then(function () { busy = false; });
+      .then(function (data) {
+        if (!render(data)) wait = 0;
+        else if (data.ended) wait = POLL_ENDED;
+        else if (data.paused) wait = POLL_PAUSED;
+      })
+      .catch(function () { statusEl.textContent = "Lost the connection to ytwatch."; wait = POLL_PAUSED; })
+      .then(function () { setTimeout(poll, wait); });
   }
 
   function frame() {
-    if (clock.known) { reveal(); clockEl.textContent = stamp(clockNow()); }
+    if (clock.known) { reveal(); showClock(clockNow()); }
     requestAnimationFrame(frame);
   }
 
@@ -335,7 +360,6 @@ header b { font-size: 12px; letter-spacing: .08em; }
   more.addEventListener("click", function () { stuck = true; follow(false); });
 
   poll();
-  setInterval(poll, 250);
   requestAnimationFrame(frame);
 })();
 </script>

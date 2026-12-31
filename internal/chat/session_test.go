@@ -479,3 +479,16 @@ func TestSnapshotTellsThePageWhetherTheVideoMoves(t *testing.T) {
 		t.Errorf("before the first answer the speed is 1, got %v", got.Speed)
 	}
 }
+
+func TestSnapshotFromLeavesOutWhatThePageHas(t *testing.T) {
+	f := newFake(t)
+	f.pages = []youtube.ChatPage{{Messages: []youtube.ChatMessage{msg("a", 1, "one"), msg("b", 2, "two")}, Next: "t"}}
+	f.step(10 * time.Second)
+
+	if got := f.SnapshotFrom(50, 2*time.Second); len(got.Messages) != 1 || got.Messages[0].ID != "b" {
+		t.Errorf("messages = %+v", got.Messages)
+	}
+	if got := f.SnapshotFrom(50, 5*time.Second); len(got.Messages) != 0 || got.Status != "" {
+		t.Errorf("a chat without news is not an empty one: %+v", got)
+	}
+}
