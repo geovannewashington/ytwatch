@@ -40,6 +40,9 @@ func fakeTranscript(t *testing.T, captions bool, err error) *string {
 	oldDetails, oldFetch, oldLookup := transcriptDetails, transcriptFetch, transcriptLookup
 	t.Cleanup(func() { transcriptDetails, transcriptFetch, transcriptLookup = oldDetails, oldFetch, oldLookup })
 	transcriptLookup = func(string) (string, error) { return "yt-dlp", nil } // CI has no yt-dlp
+	oldTitle := transcriptTitle
+	t.Cleanup(func() { transcriptTitle = oldTitle })
+	transcriptTitle = func(context.Context, string) (string, string, error) { return "", "", errors.New("offline") }
 	transcriptDetails = func(_ context.Context, v []media.Video, _ locale.Locale, found func(media.Video)) error {
 		found(media.Video{ID: v[0].ID, Title: "A talk", Channel: "Chan", Duration: 60, CaptionsKnown: true, Captions: captions})
 		return nil
@@ -125,5 +128,53 @@ func TestTranscriptSendsTheHeaderBeforeTheCaptionsAreRead(t *testing.T) {
 
 	if !strings.Contains(seen, "A talk") || strings.Contains(seen, "Hello there.") {
 		t.Fatalf("before the captions: %q", seen)
+	}
+}
+
+func TestTranscriptPrintsAnEarlyTitleWhenDetailsAreLate(t *testing.T) {
+	fakeTranscript(t, true, nil)
+	release := make(chan struct{})
+	transcriptTitle = func(context.Context, string) (string, string, error) { return "Early title", "Chan", nil }
+	transcriptDetails = func(context.Context, []media.Video, locale.Locale, func(media.Video)) error {
+		<-release
+		return nil
+	}
+
+	var out bytes.Buffer
+	seen := ""
+	transcriptFetch = func(context.Context, string, locale.Locale, string) ([]string, string, error) {
+		seen = out.String()
+		close(release)
+		return []string{"Hello there."}, "en", nil
+	}
+
+	runTranscript([]string{"arj7oStGLkU"}, config.Default(), &out, &bytes.Buffer{})
+
+	if !strings.Contains(seen, "Early title") {
+		t.Fatalf("before the captions: %q", seen)
+	}
+}
+
+func TestTranscriptTakesATitleThatCameWithTheCaptions(t *testing.T) {
+	fakeTranscript(t, true, nil)
+	release, fetched := make(chan struct{}), make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	transcriptDetails = func(context.Context, []media.Video, locale.Locale, func(media.Video)) error {
+		<-release // longer than anybody waits
+		return nil
+	}
+	transcriptTitle = func(context.Context, string) (string, string, error) {
+		<-fetched
+		return "Late title", "Chan", nil
+	}
+	transcriptFetch = func(context.Context, string, locale.Locale, string) ([]string, string, error) {
+		close(fetched)
+		return []string{"Hello there."}, "en", nil
+	}
+
+	var out bytes.Buffer
+	runTranscript([]string{"arj7oStGLkU"}, config.Default(), &out, &bytes.Buffer{})
+	if !strings.Contains(out.String(), "Late title") || !strings.Contains(out.String(), "Hello there.") {
+		t.Errorf("output:\n%s", out.String())
 	}
 }

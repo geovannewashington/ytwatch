@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/geovannewashington/ytwatch/internal/captions"
 	"github.com/geovannewashington/ytwatch/internal/locale"
 	"github.com/geovannewashington/ytwatch/internal/media"
 	"github.com/geovannewashington/ytwatch/internal/transcript"
@@ -52,12 +53,14 @@ func FetchTranscript(ctx context.Context, id string, loc locale.Locale, language
 		wanted = append(wanted, "en")
 	}
 
-	args := loc.YtDlpArgs("player_skip=js")
+	// The embedded client is asked too, see fetchGroup. The player script is
+	// not skipped, as that client needs it.
+	args := loc.YtDlpArgs("player_client=default,web_embedded")
 	requested := captionNames(wanted)
 
 	args = append(args,
-		"--skip-download", "--ignore-errors", "--write-subs", "--write-auto-subs", "--sub-format", "json3",
-		"--sub-langs", strings.Join(requested, ","),
+		"--skip-download", "--ignore-errors", "--write-subs", "--write-auto-subs", "--sub-format", "json3/vtt",
+		"--sub-langs", strings.Join(captions.TrackPatterns(requested), ","),
 		"--no-playlist", "--ignore-no-formats-error",
 		"--socket-timeout", "7", "--extractor-retries", "1", "--retries", "1",
 		"-o", filepath.Join(dir, "%(id)s"), "--", "https://www.youtube.com/watch?v="+id,
@@ -74,6 +77,8 @@ func FetchTranscript(ctx context.Context, id string, loc locale.Locale, language
 	}
 
 	files, _ := filepath.Glob(filepath.Join(dir, "*.json3"))
+	others, _ := filepath.Glob(filepath.Join(dir, "*.vtt"))
+	files = append(files, others...) // json3 wins over vtt of the same track
 	best, lang := pickCaption(files, id, requested)
 	if best == "" {
 		refused := strings.Contains(problems.String(), "Unable to download video subtitles")
@@ -108,7 +113,8 @@ func FetchTranscript(ctx context.Context, id string, loc locale.Locale, language
 func pickCaption(files []string, id string, requested []string) (path, lang string) {
 	rank := len(requested)
 	for _, file := range files {
-		l := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(file), id+"."), ".json3")
+		name := strings.TrimPrefix(filepath.Base(file), id+".")
+		l := captions.TrackLanguage(strings.TrimSuffix(name, filepath.Ext(name)))
 		if r := slices.Index(requested, l); r >= 0 && r < rank {
 			path, lang, rank = file, l, r
 		}

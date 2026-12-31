@@ -57,3 +57,14 @@ func TestARefusalIsNotReportedAsNoCaptions(t *testing.T) {
 		t.Errorf("err = %v, want that YouTube refused the captions", err)
 	}
 }
+
+func TestPickCaptionReadsTrackNamesAndVTT(t *testing.T) {
+	for file, want := range map[string]string{
+		"/t/id.en-nP7-2PuUl7o.json3": "en",
+		"/t/id.en.vtt":               "en",
+	} {
+		if _, got := pickCaption([]string{file}, "id", []string{"en-orig", "en"}); got != want {
+			t.Errorf("%s: got %q, want %q", file, got, want)
+		}
+	}
+}

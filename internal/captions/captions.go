@@ -155,3 +155,50 @@ func stamp(s float64) string {
 
 	return fmt.Sprintf("%02d:%02d:%02d.%03d", ms/3600000, ms/60000%60, ms/1000%60, ms%1000)
 }
+
+// Line is one cue of captions: its times in milliseconds and its text.
+type Line struct {
+	Start, End int64
+	Text       string
+}
+
+// Lines reads captions in the WebVTT or SubRip format, unrolled when they are
+// rolling.
+func Lines(text string) []Line {
+	if plain, ok := Unroll(text); ok {
+		text = plain
+	}
+
+	var lines []Line
+	for _, c := range parse(text) {
+		if len(c.lines) == 0 || c.end-c.start < transition {
+			continue
+		}
+		lines = append(lines, Line{int64(c.start*1000 + 0.5), int64(c.end*1000 + 0.5), strings.Join(c.lines, " ")})
+	}
+
+	return lines
+}
+
+// trackSuffix is the pattern of the ID that ends the name of some captions that
+// people wrote, as in "en-nP7-2PuUl7o".
+const trackSuffix = "-[A-Za-z0-9_-]{11}"
+
+var trackID = regexp.MustCompile(trackSuffix + "$")
+
+// TrackPatterns adds to each name the pattern of the captions with a track ID,
+// for the --sub-langs option of yt-dlp.
+func TrackPatterns(names []string) []string {
+	var patterns []string
+	for _, name := range names {
+		patterns = append(patterns, name)
+		if !strings.HasSuffix(name, "-orig") {
+			patterns = append(patterns, name+trackSuffix)
+		}
+	}
+
+	return patterns
+}
+
+// TrackLanguage is the name of a track without its ID.
+func TrackLanguage(name string) string { return trackID.ReplaceAllString(name, "") }

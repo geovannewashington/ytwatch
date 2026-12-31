@@ -91,3 +91,15 @@ func TestParseDropsTextDirectionCharacters(t *testing.T) {
 		t.Fatalf("got %q, err %v", got, err)
 	}
 }
+
+func TestParseReadsWebVTT(t *testing.T) {
+	vtt := "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n<c>Salt &amp; pepper</c>\n\n00:00:09.000 --> 00:00:10.000\n\x1b[31mLater.\n"
+
+	got, err := Parse([]byte(vtt))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0] != "Salt & pepper" || got[1] != "[31mLater." {
+		t.Errorf("paragraphs = %q", got)
+	}
+}

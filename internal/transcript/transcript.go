@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"strings"
 	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/geovannewashington/ytwatch/internal/captions"
 )
 
 const (
@@ -34,20 +37,24 @@ const (
 var ErrEmpty = errors.New("the captions are empty")
 
 type file struct {
-	Events []struct {
-		Start    int64 `json:"tStartMs"`
-		Duration int64 `json:"dDurationMs"`
-		Segs     []struct {
-			Text string `json:"utf8"`
-		} `json:"segs"`
-	} `json:"events"`
+	Events []event `json:"events"`
 }
 
-// Parse reads captions in the json3 format of YouTube and returns the
-// paragraphs of the text.
+type event struct {
+	Start    int64     `json:"tStartMs"`
+	Duration int64     `json:"dDurationMs"`
+	Segs     []segment `json:"segs"`
+}
+
+type segment struct {
+	Text string `json:"utf8"`
+}
+
+// Parse reads captions in the json3 format of YouTube, or in WebVTT, and
+// returns the paragraphs of the text.
 func Parse(data []byte) ([]string, error) {
-	var f file
-	if err := json.Unmarshal(data, &f); err != nil {
+	events, err := read(data)
+	if err != nil {
 		return nil, fmt.Errorf("could not read the captions: %w", err)
 	}
 
@@ -66,7 +73,7 @@ func Parse(data []byte) ([]string, error) {
 		length = 0
 	}
 
-	for _, event := range f.Events {
+	for _, event := range events {
 		var line strings.Builder
 		for _, seg := range event.Segs {
 			line.WriteString(seg.Text)
@@ -100,6 +107,28 @@ func Parse(data []byte) ([]string, error) {
 	}
 
 	return paragraphs, nil
+}
+
+// read returns the cues of the captions in either format.
+func read(data []byte) ([]event, error) {
+	if text := strings.TrimPrefix(string(data), "\ufeff"); strings.HasPrefix(text, "WEBVTT") {
+		var events []event
+		for _, line := range captions.Lines(text) {
+			events = append(events, event{
+				Start: line.Start, Duration: line.End - line.Start,
+				Segs: []segment{{Text: html.UnescapeString(line.Text)}},
+			})
+		}
+
+		return events, nil
+	}
+
+	var f file
+	if err := json.Unmarshal(data, &f); err != nil {
+		return nil, err
+	}
+
+	return f.Events, nil
 }
 
 // clean drops control characters and runs of spaces. The captions are written

@@ -16,13 +16,14 @@ import (
 	"github.com/geovannewashington/ytwatch/internal/youtube"
 )
 
-// detailsWait is how long the title of the video is waited for.
+// detailsWait is how long the captions wait for the title of the video.
 const detailsWait = 2 * time.Second
 
 // What "ytwatch transcript" uses, as variables so tests do not use the network.
 var (
 	transcriptDetails = youtube.FetchDetailsBatch
 	transcriptFetch   = youtube.FetchTranscript
+	transcriptTitle   = youtube.FetchTitle
 	transcriptLookup  = exec.LookPath
 )
 
@@ -130,13 +131,43 @@ func runTranscript(args []string, cfg config.Config, stdout, stderr io.Writer) i
 	video := media.Video{ID: id, WebpageURL: "https://www.youtube.com/watch?v=" + id}
 
 	// The details give the title for the top of the text, and tell at once when
-	// there are no captions. Without them the text is still useful, so they
-	// get only a short time.
-	detailsCtx, stop := context.WithTimeout(ctx, detailsWait)
-	_ = transcriptDetails(detailsCtx, []media.Video{video}, loc, func(found media.Video) {
-		video = media.MergeDetails(video, found)
-	})
-	stop()
+	// there are no captions. The lookup goes on after detailsWait, as it takes
+	// longer when YouTube refuses the watch page.
+	//
+	// The lookups below may still run after this returns, so they get copies.
+	unchanged, lookUp, lookUpTitle := video, transcriptDetails, transcriptTitle
+
+	// A second, small request gets the title in case the details are late.
+	titled := make(chan media.Video, 1)
+	go func() {
+		title, channel, err := lookUpTitle(ctx, id)
+		if err == nil {
+			titled <- media.Video{Title: title, Channel: channel}
+		}
+	}()
+
+	found := make(chan media.Video, 1)
+	go func() {
+		result := unchanged
+		_ = lookUp(ctx, []media.Video{unchanged}, loc, func(details media.Video) {
+			result = media.MergeDetails(result, details)
+		})
+		found <- result
+	}()
+
+	ready := false
+	select {
+	case video = <-found:
+		ready = true
+	case <-time.After(detailsWait):
+	}
+	if video.Title == "" { // late, or the lookup gave nothing
+		select {
+		case early := <-titled:
+			video = media.MergeDetails(video, early)
+		default:
+		}
+	}
 	if video.CaptionsKnown && !video.Captions {
 		fmt.Fprintln(stderr, "ytwatch: this video has no captions, so it has no transcript")
 		return 1
@@ -145,17 +176,40 @@ func runTranscript(args []string, cfg config.Config, stdout, stderr io.Writer) i
 	// The top of the text goes out before the captions are read, which takes
 	// seconds. A program at the end of a pipe may give up on a command that
 	// sends nothing for a while: "claude -p" does after 3 seconds, and then
-	// works without the text.
-	header := transcript.Header{
-		Title: video.Title, Channel: video.Channel, Duration: video.DurationText(), URL: video.CanonicalURL(),
+	// works without the text. Late details are not waited for: the header then
+	// has the early title and no length. Without that title too, the header
+	// comes with the text.
+	printHeader := func() {
+		// The language is only known once the captions are read.
+		fmt.Fprint(stdout, transcript.RenderHeader(transcript.Header{
+			Title: video.Title, Channel: video.Channel, Duration: video.DurationText(), URL: video.CanonicalURL(),
+		}))
 	}
-	// The language is only known once the captions are read.
-	fmt.Fprint(stdout, transcript.RenderHeader(header))
+	early := ready || video.Title != ""
+	if early {
+		printHeader()
+	}
 
 	paragraphs, _, err := transcriptFetch(ctx, id, loc, languages)
 	if err != nil {
 		fmt.Fprintln(stderr, "ytwatch: no transcript:", err)
 		return 1
+	}
+
+	if !early {
+		// The text is ready, so the title gets only a little more time.
+		limit := time.After(detailsWait)
+		for waiting := true; waiting && video.Title == ""; {
+			select {
+			case video = <-found:
+				found = nil // the lookup is over, with or without a title
+			case late := <-titled:
+				video = media.MergeDetails(video, late)
+			case <-limit:
+				waiting = false
+			}
+		}
+		printHeader()
 	}
 
 	fmt.Fprint(stdout, transcript.RenderBody(paragraphs))
