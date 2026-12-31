@@ -80,10 +80,16 @@ func Snapshot(b Backend) map[string]Window {
 	return windows
 }
 
-// pollInterval and moveTimeout are variables so tests can shorten them.
+// They are variables so tests can shorten them.
 var (
 	pollInterval = 40 * time.Millisecond
 	moveTimeout  = 15 * time.Second
+
+	// Most windows open within quickFor. After it the window manager is asked
+	// less often, as each time starts a program: a chat that opens in a window
+	// that was there already never brings a new one.
+	quickFor     = time.Second
+	slowInterval = 400 * time.Millisecond
 )
 
 // MoveNew waits for a window that was not in before and satisfies match, then
@@ -97,6 +103,7 @@ func MoveNew(b Backend, before map[string]Window, match func(Window) bool, works
 	ctx, cancel := context.WithTimeout(context.Background(), moveTimeout)
 	defer cancel()
 
+	start := time.Now()
 	for {
 		current, err := b.Windows(ctx)
 		if err == nil {
@@ -108,10 +115,15 @@ func MoveNew(b Backend, before map[string]Window, match func(Window) bool, works
 			}
 		}
 
+		wait := pollInterval
+		if time.Since(start) > quickFor {
+			wait = slowInterval
+		}
+
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(pollInterval):
+		case <-time.After(wait):
 		}
 	}
 }

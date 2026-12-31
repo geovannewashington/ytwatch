@@ -238,3 +238,16 @@ func TestHyprlandMoveReportsBothErrors(t *testing.T) {
 		t.Fatalf("err = %v, want both the legacy and the eval error", err)
 	}
 }
+
+func TestMoveNewAsksLessOftenAfterAWhile(t *testing.T) {
+	fast(t)
+	oldQuick, oldSlow := quickFor, slowInterval
+	quickFor, slowInterval = 10*time.Millisecond, 20*time.Millisecond
+	t.Cleanup(func() { quickFor, slowInterval = oldQuick, oldSlow })
+
+	f := &fakeBackend{appears: 1000}
+	MoveNew(f, map[string]Window{}, matchTitle, "3")
+	if f.calls > 20 { // 10 ms of quick polls and 40 ms of slow ones
+		t.Errorf("the window manager was asked %d times", f.calls)
+	}
+}
