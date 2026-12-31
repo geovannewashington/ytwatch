@@ -130,4 +130,27 @@ rm -f "$STUB_MARKER"
 check "--no-deps skips the install command" install_sh "$WORK/stubrel" "$WORK/bin7" --yes --no-deps >/dev/null 2>&1
 check "and the command did not run" test ! -e "$STUB_MARKER"
 
+# A stand-in for sudo writes down the command and what it can read as input.
+FAKE=$WORK/fake
+mkdir -p "$FAKE"
+printf '#!/bin/sh\necho "$*" >"%s/sudo-args"\ncat >"%s/sudo-input"\n' "$WORK" "$WORK" >"$FAKE/sudo"
+chmod +x "$FAKE/sudo"
+
+yes_adds() { # yes_adds <install command> <the command that must run>
+	sed "s|echo 'touch.*' ;;|echo '$1' ;;|" "$STUB/ytwatch" >"$STUB/ytwatch.new"
+	mkdir -p "$WORK/pm/latest/download" "$WORK/pmbin"
+	cp "$STUB/ytwatch.new" "$WORK/pmbin/ytwatch"
+	chmod +x "$WORK/pmbin/ytwatch"
+	tar -czf "$WORK/pm/latest/download/ytwatch_0.0.0-stub_linux_$ARCH.tar.gz" -C "$WORK/pmbin" ytwatch
+	(cd "$WORK/pm/latest/download" && sha256sum ./*.tar.gz | sed 's| \./| |' >checksums.txt)
+
+	# The script comes through a pipe, as with curl.
+	PATH="$FAKE:$PATH" YTWATCH_RELEASES_URL="file://$WORK/pm" YTWATCH_INSTALL_DIR="$WORK/bin8" \
+		detached sh -s -- --yes <"$ROOT/install.sh" >/dev/null 2>&1
+	[ "$(cat "$WORK/sudo-args")" = "$2" ] && [ ! -s "$WORK/sudo-input" ]
+}
+check "--yes answers pacman, which cannot read the script" \
+	yes_adds "sudo pacman -S --needed mpv" "pacman -S --noconfirm --needed mpv"
+check "--yes answers apt" yes_adds "sudo apt install mpv" "apt install -y mpv"
+
 printf '\n%d checks passed\n' "$PASSED"

@@ -166,7 +166,20 @@ if [ "$DEPS" = 1 ]; then
 		fi
 
 		if [ "$RUN" = 1 ]; then
-			sh -c "$CMD" || say "That command failed. Fix the error above and run it again."
+			# With --yes the package manager must not ask either.
+			if [ "$YES" = 1 ]; then
+				CMD=$(printf '%s\n' "$CMD" |
+					sed -e 's/^sudo pacman -S /&--noconfirm /' -e 's/^sudo apt install /&-y /')
+			fi
+
+			# In "curl | sh" the input is the rest of this script: the package
+			# manager would take it for the answer to its question.
+			if (: </dev/tty) 2>/dev/null; then
+				INPUT=/dev/tty
+			else
+				INPUT=/dev/null
+			fi
+			sh -c "$CMD" <"$INPUT" || say "That command failed. Fix the error above and run it again."
 		else
 			say "Run that command yourself when you are ready."
 		fi
