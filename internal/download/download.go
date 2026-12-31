@@ -145,6 +145,9 @@ func buildArgs(url, dir string, cfg config.Config, opts Options, screenHeight in
 
 	if cfg.MPV.CookiesFromBrowser != "" {
 		args = append(args, "--cookies-from-browser", cfg.MPV.CookiesFromBrowser)
+	} else {
+		// The default clients are refused on the address of many VPNs.
+		args = append(args, "--extractor-args", "youtube:player_client=default,web_embedded")
 	}
 
 	args = append(args, cfg.Download.Args...)

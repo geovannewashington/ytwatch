@@ -111,9 +111,9 @@ func TestSubtitleArgs(t *testing.T) {
 		"off":            {config.MPV{}, nil},
 		"auto only":      {config.MPV{AutoSubtitles: true}, nil},
 		"manual":         {config.MPV{Subtitles: "en,pt-BR"}, []string{"--slang=en,pt-BR"}},
-		"with automatic": {config.MPV{Subtitles: "en", AutoSubtitles: true}, []string{"--slang=en-orig,en", "--ytdl-raw-options-append=write-auto-subs=", "--ytdl-raw-options-append=sub-langs=en-orig|en"}},
+		"with automatic": {config.MPV{Subtitles: "en", AutoSubtitles: true}, []string{"--slang=en-orig,en", "--ytdl-raw-options-append=write-auto-subs=", "--ytdl-raw-options-append=sub-langs=en-orig|en|en-[A-Za-z0-9_-]{11}"}},
 		"several languages": {config.MPV{Subtitles: "en,pt-BR", AutoSubtitles: true},
-			[]string{"--slang=en-orig,en,pt-BR-orig,pt-BR,pt-orig,pt", "--ytdl-raw-options-append=write-auto-subs=", "--ytdl-raw-options-append=sub-langs=en-orig|en|pt-BR-orig|pt-BR|pt-orig|pt"}},
+			[]string{"--slang=en-orig,en,pt-BR-orig,pt-BR,pt-orig,pt", "--ytdl-raw-options-append=write-auto-subs=", "--ytdl-raw-options-append=sub-langs=en-orig|en|en-[A-Za-z0-9_-]{11}|pt-BR-orig|pt-BR|pt-BR-[A-Za-z0-9_-]{11}|pt-orig|pt|pt-[A-Za-z0-9_-]{11}"}},
 	} {
 		got := subtitleArgs(tc.mpv)
 		if strings.Join(got, "\n") != strings.Join(tc.want, "\n") {
@@ -134,7 +134,7 @@ func TestStartPassesTheSubtitleLanguages(t *testing.T) {
 	_ = p.Wait()
 
 	data, _ := os.ReadFile(out)
-	for _, want := range []string{"--slang=pt-BR-orig,pt-BR,pt-orig,pt,en-orig,en", "--ytdl-raw-options-append=write-auto-subs=", "--ytdl-raw-options-append=sub-langs=pt-BR-orig|pt-BR|pt-orig|pt|en-orig|en"} {
+	for _, want := range []string{"--slang=pt-BR-orig,pt-BR,pt-orig,pt,en-orig,en", "--ytdl-raw-options-append=write-auto-subs=", "--ytdl-raw-options-append=sub-langs=pt-BR-orig|pt-BR|pt-BR-[A-Za-z0-9_-]{11}|pt-orig|pt|pt-[A-Za-z0-9_-]{11}|en-orig|en|en-[A-Za-z0-9_-]{11}"} {
 		if !strings.Contains(string(data), want+"\n") {
 			t.Errorf("mpv must get %q as one argument:\n%s", want, data)
 		}
@@ -336,8 +336,8 @@ func TestStartSkipsTheJavaScriptPlayerUnlessWebSafariIsAsked(t *testing.T) {
 		wantClient string
 		wantSkip   string
 	}{
-		{"default", Options{}, nil, "player_client=default;", "player_skip=js"},
-		{"retry", Options{WebSafari: true}, nil, "player_client=default,web_safari;", "skip=translated_subs\n"},
+		{"default", Options{}, nil, "player_client=default,web_embedded;", "skip=translated_subs\n"},
+		{"retry", Options{WebSafari: true}, nil, "player_client=default,web_safari,web_embedded;", "skip=translated_subs\n"},
 		{"cookies", Options{}, func(c *config.Config) { c.MPV.CookiesFromBrowser = "firefox" }, "player_client=default,web_safari;", "skip=translated_subs\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

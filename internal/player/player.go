@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/geovannewashington/ytwatch/internal/captions"
 	"github.com/geovannewashington/ytwatch/internal/config"
 	"github.com/geovannewashington/ytwatch/internal/media"
 	"github.com/geovannewashington/ytwatch/internal/mpvui"
@@ -225,8 +226,8 @@ type Options struct {
 }
 
 // NeedsWebSafari reports whether err is a failure that the web_safari client
-// avoids: an HTTP 403 from YouTube, or no format found because the default
-// client was used without the JavaScript player (see Play).
+// avoids: an HTTP 403 from YouTube, or no format found with the clients that
+// are asked first (see lookupSettings).
 func NeedsWebSafari(err error) bool {
 	var f *Failure
 	return errors.As(err, &f) && (strings.Contains(f.Reason, "HTTP 403") || strings.Contains(f.Reason, "format is not available"))
@@ -285,7 +286,7 @@ func subtitleArgs(mpv config.MPV) []string {
 	return []string{
 		"--slang=" + strings.Join(names, ","),
 		"--ytdl-raw-options-append=write-auto-subs=",
-		"--ytdl-raw-options-append=sub-langs=" + strings.Join(names, "|"),
+		"--ytdl-raw-options-append=sub-langs=" + strings.Join(captions.TrackPatterns(names), "|"),
 	}
 }
 
@@ -422,12 +423,12 @@ func Start(videos []media.Video, cfg config.Config, opts Options) (*Process, err
 	}
 
 	// --quiet drops the status line, so the output file only holds messages.
-	// Each YouTube client is another request, so only the default one is
-	// used at first. skip and player_skip drop requests that are not needed
-	// to play. --force-window=immediate opens the window at once and shows
+	// Each YouTube client is another request, so only the ones that are needed
+	// are asked, see lookupSettings. --force-window=immediate opens the window at once and shows
 	// it while yt-dlp still looks up the stream.
 	// With cookies the default client only gives 360p, so web_safari is
-	// always needed then.
+	// always needed then. Without them web_embedded is asked too. The player
+	// script is never skipped, as web_embedded needs it.
 	format, extractor := lookupSettings(cfg, opts)
 
 	args := []string{

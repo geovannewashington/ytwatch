@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/geovannewashington/ytwatch/internal/captions"
 	"github.com/geovannewashington/ytwatch/internal/config"
 	"github.com/geovannewashington/ytwatch/internal/media"
 )
@@ -73,12 +74,18 @@ func lookupSettings(cfg config.Config, opts Options) (format, extractorArgs stri
 	// "configs" is never skipped: with it yt-dlp 2026.12.06 fails with "cannot
 	// access local variable 'new_player_ytcfg'" for every client but the one
 	// of the watch page.
-	client, skip := "default", ";player_skip=js"
-	if opts.WebSafari || cfg.MPV.CookiesFromBrowser != "" {
-		client, skip = "default,web_safari", ""
+	//
+	// Without cookies the embedded client is asked too, as the default ones are
+	// refused on the address of many VPNs. It needs the player script.
+	client := "default,web_embedded"
+	switch {
+	case cfg.MPV.CookiesFromBrowser != "":
+		client = "default,web_safari"
+	case opts.WebSafari:
+		client = "default,web_safari,web_embedded"
 	}
 
-	return formatFor(opts), "youtube:player_client=" + client + ";skip=translated_subs" + skip
+	return formatFor(opts), "youtube:player_client=" + client + ";skip=translated_subs"
 }
 
 // lookupArgs are the arguments for yt-dlp that give the same answer as the
@@ -95,7 +102,7 @@ func lookupArgs(cfg config.Config, opts Options) []string {
 	}
 	// --sub-langs adds up, so "all" is only given when no language is.
 	if cfg.MPV.Subtitles != "" && cfg.MPV.AutoSubtitles {
-		args = append(args, "--write-auto-subs", "--sub-langs", strings.Join(captionLanguages(cfg.MPV.Subtitles), "|"))
+		args = append(args, "--write-auto-subs", "--sub-langs", strings.Join(captions.TrackPatterns(captionLanguages(cfg.MPV.Subtitles)), "|"))
 	} else {
 		args = append(args, "--sub-langs", "all")
 	}
