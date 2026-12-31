@@ -351,3 +351,24 @@ func TestTwoWindowsKeepTheVideosOfEachOther(t *testing.T) {
 		t.Fatalf("saved = %v", got)
 	}
 }
+
+func TestDetailsArriveAlsoWhenAPageWasAddedMeanwhile(t *testing.T) {
+	m := laterModel(t, 2)
+	m.generation++ // what loadMore does
+
+	m.Update(detailsLoadedMsg{video: media.Video{ID: "video000001", Description: "About it"}})
+	if !m.items[1].Detailed || m.items[1].Description != "About it" {
+		t.Errorf("the details were dropped: %+v", m.items[1])
+	}
+}
+
+func TestDetailsReachTheListUnderAChannelCard(t *testing.T) {
+	m := laterModel(t, 2)
+	m.showChannelCard(media.Video{Channel: "Chan", ChannelID: "UCx"}, "https://www.youtube.com/channel/UCx")
+
+	m.Update(detailsLoadedMsg{video: media.Video{ID: "video000001", Description: "About it"}})
+	m.closePlaylist()
+	if m.items[1].Description != "About it" {
+		t.Errorf("the details were lost: %+v", m.items[1])
+	}
+}

@@ -209,20 +209,20 @@ func (m *Model) insertIntoNarrowBase(v media.Video, rank int) {
 // eachCopy calls change on the result with this id, in the list on screen and in
 // the whole list kept aside by a filter.
 func (m *Model) eachCopy(id string, change func(*media.Video)) {
-	for i := range m.items {
-		if m.items[i].ID == id {
-			change(&m.items[i])
-			break
-		}
+	changeIn(m.items, id, change)
+	if m.narrowBase != nil {
+		changeIn(m.narrowBase.items, id, change)
 	}
+	for i := range m.parents {
+		changeIn(m.parents[i].items, id, change)
+	}
+}
 
-	if m.narrowBase == nil {
-		return
-	}
-	for i := range m.narrowBase.items {
-		if m.narrowBase.items[i].ID == id {
-			change(&m.narrowBase.items[i])
-			break
+func changeIn(items []media.Video, id string, change func(*media.Video)) {
+	for i := range items {
+		if items[i].ID == id {
+			change(&items[i])
+			return
 		}
 	}
 }

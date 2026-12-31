@@ -140,8 +140,7 @@ type animationMsg struct{}
 // detailsFailedMsg means a detail lookup gave nothing for these videos, so the
 // preview stops saying that their details are loading.
 type detailsFailedMsg struct {
-	generation int
-	ids        []string
+	ids []string
 }
 
 // detailsDelayMsg fires when a row has stayed selected for a moment.
@@ -152,8 +151,7 @@ type detailsDelayMsg struct {
 
 // detailsLoadedMsg carries the details of one result looked up on its own.
 type detailsLoadedMsg struct {
-	generation int
-	video      media.Video
+	video media.Video
 }
 
 // playFirstMsg is the first result (-p, continue) with its details, or without
@@ -1347,14 +1345,12 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.lookUpDetails()
 
 	case detailsFailedMsg:
-		if msg.generation == m.generation {
-			if m.detailsFailed == nil {
-				m.detailsFailed = map[string]bool{}
-			}
+		if m.detailsFailed == nil {
+			m.detailsFailed = map[string]bool{}
+		}
 
-			for _, id := range msg.ids {
-				m.detailsFailed[id] = true
-			}
+		for _, id := range msg.ids {
+			m.detailsFailed[id] = true
 		}
 
 		return m, nil
@@ -1370,9 +1366,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.playSelected()
 
 	case detailsLoadedMsg:
-		if msg.generation != m.generation {
-			return m, nil
-		}
+		// The generation does not matter: it also changes when a page is added or
+		// a list is opened over this one, and the videos are not asked for again.
+		// What is known of a video is true in any list that has it.
 		m.fillLater(msg.video)
 		return m, tea.Batch(m.handleSearchEvent(youtube.Event{
 			Kind:  youtube.EventDetails,
@@ -2678,14 +2674,14 @@ func (m *Model) lookUpDetails() tea.Cmd {
 		m.detailsAsked[v.ID] = true
 	}
 
-	ctx, generation, loc, send := m.backgroundContext(), m.generation, m.locale(), m.send
+	ctx, loc, send := m.backgroundContext(), m.locale(), m.send
 
 	return func() tea.Msg {
 		got := map[string]bool{}
 
 		_ = youtube.FetchDetailsBatch(ctx, targets, loc, func(d media.Video) {
 			got[d.ID] = true
-			send(detailsLoadedMsg{generation: generation, video: d})
+			send(detailsLoadedMsg{video: d})
 		})
 
 		if ctx.Err() != nil {
@@ -2700,7 +2696,7 @@ func (m *Model) lookUpDetails() tea.Cmd {
 		}
 
 		if len(failed) > 0 {
-			send(detailsFailedMsg{generation: generation, ids: failed})
+			send(detailsFailedMsg{ids: failed})
 		}
 
 		return nil
