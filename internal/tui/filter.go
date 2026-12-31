@@ -102,19 +102,10 @@ func (m *Model) applyNarrow(text string) tea.Cmd {
 	id := m.selectedID()
 	m.narrowText = text
 	m.endVisual()
-
-	var items []media.Video
-	var ranks []int
-	for i, v := range base.items {
-		if fuzzyMatch(matchText(v), text) {
-			items = append(items, v)
-			ranks = append(ranks, base.ranks[i])
-		}
-	}
-	m.items, m.ranks = items, ranks
+	m.narrow()
 
 	m.selected, m.top, m.previewScroll = 0, 0, 0
-	for i, v := range items {
+	for i, v := range m.items {
 		if v.ID == id {
 			m.selected = i
 			break
@@ -124,6 +115,51 @@ func (m *Model) applyNarrow(text string) tea.Cmd {
 	m.status = m.resultsStatus()
 
 	return m.scheduleThumbnail()
+}
+
+// narrow puts the results of the whole list that match the filter on screen.
+func (m *Model) narrow() {
+	m.items, m.ranks = nil, nil
+	for i, v := range m.narrowBase.items {
+		if fuzzyMatch(matchText(v), m.narrowText) {
+			m.items = append(m.items, v)
+			m.ranks = append(m.ranks, m.narrowBase.ranks[i])
+		}
+	}
+}
+
+// wholeList is the list with the results that a filter hides.
+func (m *Model) wholeList() []media.Video {
+	if m.narrowBase != nil {
+		return m.narrowBase.items
+	}
+
+	return m.items
+}
+
+// replaceList puts items in the place of the list, with the filter that is on,
+// and keeps the selected result selected.
+func (m *Model) replaceList(items []media.Video) {
+	selected := m.selectedID()
+	ranks := make([]int, len(items))
+	for i := range ranks {
+		ranks[i] = i * 10
+	}
+
+	if m.narrowBase != nil {
+		m.narrowBase.items, m.narrowBase.ranks = items, ranks
+		m.narrow()
+	} else {
+		m.items, m.ranks = items, ranks
+	}
+
+	m.selected = max(0, min(m.selected, len(m.items)-1))
+	for i, v := range m.items {
+		if v.ID == selected {
+			m.selected = i
+		}
+	}
+	m.keepSelectionVisible()
 }
 
 // clearNarrow brings the whole list back, with the selection on the same result.

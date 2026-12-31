@@ -89,7 +89,9 @@ func (m *Model) newVideosText() string {
 
 // viewingSubs reports whether the list on screen is the list of channels.
 func (m *Model) viewingSubs() bool {
-	return len(m.items) > 0 && m.items[0].FeedCard
+	items := m.wholeList()
+
+	return len(items) > 0 && items[0].FeedCard
 }
 
 // saveSubs writes the changes of the channels to the file, and takes over what
@@ -455,20 +457,7 @@ func (m *Model) feedsSummary(now, before, channels int) string {
 // rebuildSubCards redraws the list of channels in place, keeping the selected
 // channel selected.
 func (m *Model) rebuildSubCards() {
-	selected := m.selectedID()
-	m.items = m.subCards()
-	m.ranks = make([]int, len(m.items))
-	for i := range m.ranks {
-		m.ranks[i] = i * 10
-	}
-
-	m.selected = 0
-	for i, v := range m.items {
-		if v.ID == selected {
-			m.selected = i
-		}
-	}
-	m.keepSelectionVisible()
+	m.replaceList(m.subCards())
 }
 
 // markAllSeen is A in the list of channels: no video is new any more.
@@ -586,29 +575,18 @@ func (m *Model) toggleHideShorts() tea.Cmd {
 // dropShortsFromList takes the Shorts of channel id out of the list on screen,
 // the way the list of its videos is built without them.
 func (m *Model) dropShortsFromList(id string) {
-	selected := m.selectedID()
+	whole := m.wholeList()
 	var items []media.Video
-	for _, v := range m.items {
+	for _, v := range whole {
 		if !(v.IsShort() && v.ChannelID == id) {
 			items = append(items, v)
 		}
 	}
-	if len(items) == len(m.items) || len(items) == 0 {
+	if len(items) == len(whole) || len(items) == 0 {
 		return // a list of only Shorts keeps them until it is opened again
 	}
 
-	m.items = items
-	m.ranks = make([]int, len(items))
-	for i := range m.ranks {
-		m.ranks[i] = i * 10
-	}
-	m.selected = min(m.selected, len(items)-1)
-	for i, v := range items {
-		if v.ID == selected {
-			m.selected = i
-		}
-	}
-	m.keepSelectionVisible()
+	m.replaceList(items)
 }
 
 // channelPagesMsg is what the pages of followed channels said.

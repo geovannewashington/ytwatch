@@ -425,3 +425,24 @@ func TestChannelPagesFillTheCardsAfterARefresh(t *testing.T) {
 		}
 	}
 }
+
+func TestAFilterStaysOnWhenTheListOfChannelsChanges(t *testing.T) {
+	ids := []string{"vid00000001"}
+	m := subsModel(t, &ids)
+	other := "UC" + strings.Repeat("b", 22)
+	m.follows = []subs.Sub{{ID: testChannel, Name: "MKBHD"}, {ID: other, Name: "Other"}}
+	m.items = m.subCards()
+	m.ranks = []int{0, 10}
+
+	m.startNarrow()
+	m.applyNarrow("mkb")
+	m.unfollow(testChannel, "MKBHD")
+	if len(m.items) != 0 {
+		t.Errorf("the filter was lost: %d channels shown", len(m.items))
+	}
+
+	m.clearNarrow()
+	if len(m.items) != 1 || m.items[0].ID != other {
+		t.Errorf("the channel that is not followed came back: %+v", m.items)
+	}
+}
