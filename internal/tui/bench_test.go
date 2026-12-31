@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -125,5 +126,17 @@ func BenchmarkInsertResults(b *testing.B) {
 		for j := 0; j < 100; j++ {
 			m.insertResult(media.Video{ID: fmt.Sprintf("video%06d", j), Title: "t"}, j*10)
 		}
+	}
+}
+
+// BenchmarkViewLongDescription is a screen whose selected video has a long
+// description, which is drawn again on every frame.
+func BenchmarkViewLongDescription(b *testing.B) {
+	m := benchModel(b, 100)
+	m.items[0].Description = strings.Repeat("A line of a long description with https://example.com/page in it.\n", 70)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = m.View()
 	}
 }

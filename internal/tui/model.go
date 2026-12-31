@@ -371,6 +371,7 @@ type Model struct {
 	dlTotal, dlDone int
 	audioOnly       bool
 	chatOpened      map[string]bool
+	wrapped         wrappedText
 	spinnerFrame    int
 	animating       bool
 
@@ -2851,7 +2852,6 @@ func (m *Model) previewMaxScroll() int {
 		return 0
 	}
 
-	description, _ = links.Annotate(description)
 	_, width := m.paneWidths()
 
 	// PREVIEW, thumbnail rows, blank, title, channel, stats, blank, DESCRIPTION.
@@ -2864,7 +2864,7 @@ func (m *Model) previewMaxScroll() int {
 	}
 
 	visible := max(1, m.bodyHeight()-baseLines)
-	return max(0, len(wrapDescription(description, width))-visible)
+	return max(0, len(m.descriptionLines(description, width))-visible)
 }
 
 // bodyHeight is the content height of the panes: the terminal minus the
@@ -4410,12 +4410,10 @@ func (m *Model) renderPreview(width, height int) string {
 			} else {
 				description = "No description"
 			}
-		} else {
-			description, _ = links.Annotate(description)
 		}
 		lines = append(lines, "", panelTitleStyle.Render("DESCRIPTION"))
 
-		descLines := wrapDescription(description, width)
+		descLines := m.descriptionLines(description, width)
 		available := max(0, height-len(lines))
 		maxScroll := max(0, len(descLines)-available)
 		scroll := min(max(0, m.previewScroll), maxScroll)
@@ -5010,6 +5008,25 @@ func descriptionText(v media.Video) string {
 	return text + "License: " + v.License
 }
 
+// wrappedText is the description that was wrapped last.
+type wrappedText struct {
+	text  string
+	width int
+	lines []string
+}
+
+// descriptionLines is the description with its links numbered, wrapped to
+// width. The last one is kept, because every frame draws the same one. The
+// lines must not be changed.
+func (m *Model) descriptionLines(text string, width int) []string {
+	if m.wrapped.lines == nil || m.wrapped.width != width || m.wrapped.text != text {
+		annotated, _ := links.Annotate(text)
+		m.wrapped = wrappedText{text: text, width: width, lines: wrapDescription(annotated, width)}
+	}
+
+	return m.wrapped.lines
+}
+
 // wrapDescription wraps a description to width, keeping the line breaks and
 // blank lines the author wrote, like YouTube does. Several blank lines in a
 // row show as one, and blank lines at the start and end are dropped.
@@ -5047,7 +5064,7 @@ func wrapLines(s string, width, maxLines int) []string {
 		return nil
 	}
 
-	lines := make([]string, 0, maxLines)
+	var lines []string
 	current := ""
 
 	for _, word := range words {
