@@ -1010,6 +1010,9 @@ func FetchDetailsBatch(
 	return firstErr
 }
 
+// maxDetailsLine bounds the answer of yt-dlp about one video.
+const maxDetailsLine = 32 << 20
+
 // lookupRuns is how many yt-dlp processes look up videos at the same time.
 const lookupRuns = 3
 
@@ -1142,7 +1145,9 @@ func runGroup(ctx context.Context, group []media.Video, loc locale.Locale, found
 	// a lookup takes half the time.
 	var youtubeArgs []string
 	if !playlist {
-		youtubeArgs = []string{"player_client=default,web_embedded"}
+		// The translations of the automatic captions are not used and make the
+		// answer of the embedded client some 11 MB.
+		youtubeArgs = []string{"player_client=default,web_embedded", "skip=translated_subs"}
 		if !oldYtDlp.Load() {
 			args = append(args, noRuntimes)
 		}
@@ -1170,7 +1175,7 @@ func runGroup(ctx context.Context, group []media.Video, loc locale.Locale, found
 
 	got := 0
 	scanner := bufio.NewScanner(stdout)
-	scanner.Buffer(make([]byte, 64*1024), 8*1024*1024)
+	scanner.Buffer(make([]byte, 64*1024), maxDetailsLine)
 	for scanner.Scan() {
 		var details media.Video
 		if err := json.Unmarshal(scanner.Bytes(), &details); err != nil {

@@ -40,6 +40,9 @@ func TestTheDetailsLookupOfYtDlpAvoidsTheOptionsThatBreakIt(t *testing.T) {
 	if !strings.Contains(args, "player_client=default,web_embedded") || strings.Contains(args, "player_skip") {
 		t.Errorf("args:\n%s", args)
 	}
+	if !strings.Contains(args, "skip=translated_subs") {
+		t.Errorf("the translations of the captions make the answer too big:\n%s", args)
+	}
 	if !strings.Contains(args, "--no-js-runtimes") {
 		t.Errorf("the lookup solves the challenge, which makes it slow:\n%s", args)
 	}
