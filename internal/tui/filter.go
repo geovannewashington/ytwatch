@@ -207,7 +207,7 @@ func (m *Model) insertIntoNarrowBase(v media.Video, rank int) {
 }
 
 // eachCopy calls change on the result with this id, in the list on screen and in
-// the whole list kept aside by a filter.
+// the whole list kept aside by a filter, and in the lists that Esc goes back to.
 func (m *Model) eachCopy(id string, change func(*media.Video)) {
 	changeIn(m.items, id, change)
 	if m.narrowBase != nil {

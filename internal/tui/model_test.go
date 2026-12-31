@@ -390,9 +390,12 @@ func TestPreviewNumbersDescriptionLinks(t *testing.T) {
 func TestOpenKeyOpensTheVideoOrANumberedLink(t *testing.T) {
 	m, calls := linkTestModel(t)
 
-	m.handleKey(runeKey('o')) // no count: the video, in the browser
+	m.Update(m.handleKey(runeKey('o'))()) // no count: the video, in the browser
 	m.handleKey(runeKey('1'))
-	m.handleKey(runeKey('o')) // link 1 has no handler: browser
+	m.Update(m.handleKey(runeKey('o'))()) // link 1 has no handler: browser
+	if m.status != "Opened link 1" {
+		t.Errorf("status = %q", m.status)
+	}
 	m.handleKey(runeKey('2'))
 	m.handleKey(runeKey('o')) // link 2 is an image: the handler
 	want := []string{
@@ -3173,7 +3176,9 @@ func TestLinkKeysAndCountsWorkWhileCommentsAreOpen(t *testing.T) {
 
 		m.handleCommentsKey(runeKey('2'))
 		m.handleCommentsKey(runeKey('o'))
-		m.handleCommentsKey(runeKey('o')) // no count again: the video
+		var cmd tea.Cmd
+		cmd = m.handleCommentsKey(runeKey('o')) // no count again: the video
+		cmd()
 		if want := []string{"nsxiv https://img.example.com/cover.jpg?w=1", "browser https://www.youtube.com/watch?v=video0001"}; !reflect.DeepEqual(*calls, want) {
 			t.Fatalf("focus %v: calls = %q", focus, *calls)
 		}
@@ -3191,7 +3196,9 @@ func TestCommentsKeepTheListStillAndDropStrayCounts(t *testing.T) {
 	}
 	m.handleCommentsKey(runeKey('3'))
 	m.handleCommentsKey(runeKey('j')) // the count ends here
-	m.handleCommentsKey(runeKey('o'))
+	var cmd tea.Cmd
+	cmd = m.handleCommentsKey(runeKey('o'))
+	cmd()
 	if want := []string{"browser https://www.youtube.com/watch?v=video0002"}; !reflect.DeepEqual(*calls, want) {
 		t.Fatalf("a stray count reached o: %q", *calls)
 	}

@@ -344,7 +344,8 @@ func TestPlayStartsTheFirstResultWhenTheListIsComplete(t *testing.T) {
 	m.selected = 1
 	m.generation = 1
 
-	m.Update(searchEventMsg{generation: 1, event: youtube.Event{Kind: youtube.EventSearchDone}})
+	_, cmd := m.Update(searchEventMsg{generation: 1, event: youtube.Event{Kind: youtube.EventSearchDone}})
+	startMPV(t, m, cmd)
 	if args := mpvArgs(t, out); !strings.Contains(args, "video000001") || strings.Contains(args, "video000002") || m.playFirst {
 		t.Errorf("the first result should play, once:\n%s", args)
 	}

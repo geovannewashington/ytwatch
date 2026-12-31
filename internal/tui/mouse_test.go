@@ -65,7 +65,8 @@ func TestDoubleClickPlaysAndASlowSecondClickDoesNot(t *testing.T) {
 	}
 
 	now = now.Add(doubleClickWindow / 4)
-	m.Update(click(5, 6))
+	_, cmd := m.Update(click(5, 6))
+	startMPV(t, m, cmd)
 	if args := mpvArgs(t, out); !strings.Contains(args, "video000002") {
 		t.Errorf("a double click should play the second result:\n%s", args)
 	}

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -144,6 +145,12 @@ func Prefetch(ctx context.Context, v media.Video, cfg config.Config, opts Option
 	}
 
 	file := filepath.Join(dir, v.ID+"-"+lookupKey(cfg, opts)+".json")
+	done, err := waitTurn(ctx, file)
+	if err != nil {
+		return err
+	}
+	defer done()
+
 	if info, err := os.Stat(file); err == nil && time.Since(info.ModTime()) < streamMaxAge {
 		return nil
 	}
@@ -174,6 +181,41 @@ func Prefetch(ctx context.Context, v media.Video, cfg config.Config, opts Option
 	pruneStreams(dir)
 
 	return nil
+}
+
+// turns has a channel for each file that a Prefetch writes now. It is closed at
+// the end.
+var turns = struct {
+	sync.Mutex
+	running map[string]chan struct{}
+}{running: map[string]chan struct{}{}}
+
+// waitTurn waits until no other Prefetch writes file: two of them would write
+// into the same unfinished file. done lets the next one go on.
+func waitTurn(ctx context.Context, file string) (done func(), err error) {
+	for {
+		turns.Lock()
+		other, busy := turns.running[file]
+		if !busy {
+			mine := make(chan struct{})
+			turns.running[file] = mine
+			turns.Unlock()
+
+			return func() {
+				turns.Lock()
+				delete(turns.running, file)
+				turns.Unlock()
+				close(mine)
+			}, nil
+		}
+		turns.Unlock()
+
+		select {
+		case <-other:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 }
 
 // pruneStreams deletes the saved lookups that are old and the oldest of those

@@ -137,6 +137,20 @@ type downloadDoneMsg struct {
 
 type animationMsg struct{}
 
+// playerStartedMsg is the answer of player.Start.
+type playerStartedMsg struct {
+	process *player.Process
+	ids     []string
+	videos  []media.Video
+	opts    player.Options
+	undo    *undoAction // what u does for this playback
+	start   *launch
+	err     error
+}
+
+// linkOpenedMsg tells how opening a link in the browser went.
+type linkOpenedMsg struct{ status string }
+
 // detailsFailedMsg means a detail lookup gave nothing for these videos, so the
 // preview stops saying that their details are loading.
 type detailsFailedMsg struct {
@@ -1419,6 +1433,17 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.onTranscript(msg)
 		return m, nil
 
+	case playerStartedMsg:
+		return m, m.playerStarted(msg)
+
+	case chatWindowMsg:
+		m.chatWindowOpened(msg)
+		return m, nil
+
+	case linkOpenedMsg:
+		m.status = msg.status
+		return m, nil
+
 	case playerExitedMsg:
 		m.refreshProgress() // mpv wrote the position when it quit
 
@@ -1705,29 +1730,26 @@ func (m *Model) handleSearchEvent(event youtube.Event) []tea.Cmd {
 		return m.insertResult(event.Video, rank)
 
 	case youtube.EventDetails:
+		var cmds []tea.Cmd
 		m.eachCopy(event.Video.ID, func(v *media.Video) { *v = media.MergeDetails(*v, event.Video) })
 		m.noteDetails(event.Video.ID)
 
 		if _, isPlaying := m.playing[event.Video.ID]; isPlaying &&
-			event.Video.IsCurrentlyLive() &&
-			!m.chatOpened[event.Video.ID] {
-			if err := player.OpenYouTubeChat(event.Video, m.cfg); err == nil {
-				m.chatOpened[event.Video.ID] = true
-				m.status = "Live" + noteMark + "chat opened in the browser"
-			}
+			event.Video.IsCurrentlyLive() {
+			cmds = append(cmds, m.openLiveChat(event.Video))
 		}
 
 		if _, isPlaying := m.playing[event.Video.ID]; isPlaying && event.Video.HasChatReplay() {
-			if err := m.openChatReplay(event.Video, m.sockets[event.Video.ID]); err == nil && m.chatOpened[event.Video.ID] {
-				m.status = chatStatus(event.Video)
-			}
+			cmds = append(cmds, m.openChatReplay(event.Video, m.sockets[event.Video.ID]))
 		}
 
 		if m.selectedID() == event.Video.ID &&
 			m.thumbnailPaths[event.Video.ID] == "" &&
 			m.thumbLoadingID != event.Video.ID {
-			return []tea.Cmd{m.scheduleThumbnail()}
+			cmds = append(cmds, m.scheduleThumbnail())
 		}
+
+		return cmds
 
 	case youtube.EventSearchDone:
 		m.hiddenVideos = event.Hidden
@@ -2426,18 +2448,21 @@ func (m *Model) openLink(hasCount bool, n int) tea.Cmd {
 		}
 	}
 
-	if err := m.openURL(url, m.cfg); err != nil {
-		m.status = err.Error()
-		return nil
-	}
-
+	status := "Opened " + m.linkNoun()
 	if hasCount {
-		m.status = fmt.Sprintf("Opened link %d", n)
-	} else {
-		m.status = "Opened " + m.linkNoun()
+		status = fmt.Sprintf("Opened link %d", n)
 	}
 
-	return nil
+	// Finding the default browser asks another program, which may be slow.
+	open, cfg := m.openURL, m.cfg
+
+	return func() tea.Msg {
+		if err := open(url, cfg); err != nil {
+			return linkOpenedMsg{status: err.Error()}
+		}
+
+		return linkOpenedMsg{status: status}
+	}
 }
 
 // linkNoun names what the selected result is, for the messages of o and y: a
@@ -2594,7 +2619,7 @@ func (m *Model) scheduleThumbnail() tea.Cmd {
 // have nothing to look up.
 func (m *Model) prefetchStreams() tea.Cmd {
 	v, ok := m.selectedVideo()
-	asked := fmt.Sprintf("%s|%s|%v", v.ID, m.quality, m.audioOnly)
+	asked := lookupName(v.ID, player.Options{Quality: m.quality, AudioOnly: m.audioOnly})
 	if ok && asked == m.streamAsked {
 		return nil // this lookup is running or done
 	}
@@ -2616,6 +2641,21 @@ func (m *Model) prefetchStreams() tea.Cmd {
 
 		return nil
 	}
+}
+
+// keepLookup lets the lookup of a video that is about to play run to its end,
+// also when another row is selected: mpv waits for it instead of making its own.
+func (m *Model) keepLookup(videos []media.Video, opts player.Options) {
+	for _, v := range videos {
+		if m.streamAsked == lookupName(v.ID, opts) {
+			m.streamCancel = nil // its time limit still ends it
+		}
+	}
+}
+
+// lookupName names the lookup of a video with the options that change it.
+func lookupName(id string, opts player.Options) string {
+	return fmt.Sprintf("%s|%s|%v", id, opts.Quality, opts.AudioOnly)
 }
 
 // detailTargets lists the rows that need a detail lookup: the selected row,
@@ -3303,59 +3343,111 @@ func (m *Model) startPlayerWith(videos []media.Video, opts player.Options) tea.C
 	opts = m.resumeOptions(videos, opts)
 	opts.WatchEnd = m.wantsEnd(videos)
 
-	cmd, err := player.Start(videos, m.cfg, opts)
-	if err != nil {
-		m.status = err.Error()
-		return nil
-	}
-
 	ids := make([]string, len(videos))
 	for i, v := range videos {
 		ids[i] = v.ID
 		m.playing[v.ID] = v.Title
 	}
+	m.keepLookup(videos, opts)
 
 	if len(videos) > 1 {
 		m.status = fmt.Sprintf("Playing %d videos"+noteMark+"< and > in the player skip", len(videos))
 	} else {
-		v := videos[0]
-		m.status = "Playing" + noteMark + displayTitle(v)
+		m.status = "Playing" + noteMark + displayTitle(videos[0])
 		if text := m.resumeStatus(videos, opts); text != "" {
-			m.status = text + noteMark + displayTitle(v)
-		}
-
-		if v.IsCurrentlyLive() {
-			if err := player.OpenYouTubeChat(v, m.cfg); err == nil {
-				m.chatOpened[v.ID] = true
-				m.status = "Live" + noteMark + "chat opened in the browser"
-			} else {
-				m.status = "Live" + noteMark + clean(err.Error())
-			}
-		}
-
-		if socket := cmd.Socket(); socket != "" && opts.ControlSocket {
-			m.sockets[v.ID] = socket
-
-			if err := m.openChatReplay(v, socket); err != nil {
-				m.status = "Chat replay" + noteMark + clean(err.Error())
-			} else if m.chatOpened[v.ID] {
-				m.status = chatStatus(v)
-			}
+			m.status = text + noteMark + displayTitle(videos[0])
 		}
 	}
 
-	m.undo = &undoAction{label: "playback", until: time.Now().Add(undoWindow), cancel: cmd.Cancel}
+	start := &launch{}
+	undo := &undoAction{label: "playback", until: time.Now().Add(undoWindow), cancel: start.cancel}
+	m.undo = undo
 	if !videos[0].IsCurrentlyLive() || len(videos) > 1 {
 		m.status += undoNote
 	}
 
-	cmds := []tea.Cmd{waitForPlayer(cmd, ids, videos, opts), undoExpiry()}
+	// Starting mpv waits for other programs (the window manager, mpv itself for
+	// its options), so it does not run here, where it would hold the keys.
+	cfg := m.cfg
+	cmds := []tea.Cmd{undoExpiry(), func() tea.Msg {
+		process, err := player.Start(videos, cfg, opts)
+		if err == nil {
+			start.started(process)
+		}
+
+		return playerStartedMsg{process: process, ids: ids, videos: videos, opts: opts, undo: undo, start: start, err: err}
+	}}
 	if !m.animating {
 		m.animating = true
 		cmds = append(cmds, tickAnimation())
 	}
 
 	return tea.Batch(cmds...)
+}
+
+// playerStarted follows an mpv that startPlayerWith started, and opens the chat
+// of a single stream.
+func (m *Model) playerStarted(msg playerStartedMsg) tea.Cmd {
+	if msg.err != nil {
+		for _, id := range msg.ids {
+			delete(m.playing, id)
+			delete(m.chatOpened, id)
+		}
+		if m.undo == msg.undo { // not that of a later action
+			m.undo = nil
+		}
+		m.status = msg.err.Error()
+
+		return nil
+	}
+
+	cmds := []tea.Cmd{waitForPlayer(msg.process, msg.ids, msg.videos, msg.opts)}
+	if len(msg.videos) == 1 && !msg.start.isCancelled() {
+		v := msg.videos[0]
+		m.eachCopy(v.ID, func(known *media.Video) { v = *known }) // details may have come meanwhile
+
+		if socket := msg.process.Socket(); socket != "" && msg.opts.ControlSocket {
+			m.sockets[v.ID] = socket
+			cmds = append(cmds, m.openChatReplay(v, socket))
+		}
+		cmds = append(cmds, m.openLiveChat(v))
+	}
+
+	return tea.Batch(cmds...)
+}
+
+// launch is an mpv that may not have started yet, so that u works at once.
+type launch struct {
+	mu        sync.Mutex
+	process   *player.Process
+	cancelled bool
+}
+
+func (l *launch) cancel() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	l.cancelled = true
+	if l.process != nil {
+		l.process.Cancel()
+	}
+}
+
+func (l *launch) isCancelled() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return l.cancelled
+}
+
+func (l *launch) started(process *player.Process) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	l.process = process
+	if l.cancelled {
+		process.Cancel()
+	}
 }
 
 // downloadSelected downloads the current result, or all of a visual selection

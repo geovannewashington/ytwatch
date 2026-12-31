@@ -17,6 +17,19 @@ func vodWithChat() media.Video {
 	return media.Video{ID: "abcdefghijk", Title: "A VOD", LiveStatus: "was_live", ChatReplayToken: "tok"}
 }
 
+// openReplay opens the chat replay and handles the answer, as Bubble Tea does.
+func openReplay(m *Model, v media.Video, socket string) error {
+	cmd := m.openChatReplay(v, socket)
+	if cmd == nil {
+		return nil
+	}
+
+	msg := cmd().(chatWindowMsg)
+	m.Update(msg)
+
+	return msg.err
+}
+
 func fakeChatWindow(t *testing.T) *[]string {
 	t.Helper()
 
@@ -38,7 +51,7 @@ func TestOpenChatReplayOpensALocalPageInTheChatWindow(t *testing.T) {
 	m.cfg.Chat.Enabled = true
 
 	socket := filepath.Join(t.TempDir(), "starting.sock") // mpv has not opened its socket yet
-	if err := m.openChatReplay(vodWithChat(), socket); err != nil {
+	if err := openReplay(m, vodWithChat(), socket); err != nil {
 		t.Fatal(err)
 	}
 	if len(*urls) != 1 || !strings.HasPrefix((*urls)[0], "http://127.0.0.1:") || !m.chatOpened["abcdefghijk"] {
@@ -71,7 +84,7 @@ func TestOpenChatReplayOpensALocalPageInTheChatWindow(t *testing.T) {
 	}
 
 	// Opening again for the same playback must not open a second window.
-	if err := m.openChatReplay(vodWithChat(), socket); err != nil || len(*urls) != 1 {
+	if err := openReplay(m, vodWithChat(), socket); err != nil || len(*urls) != 1 {
 		t.Errorf("a second window opened: %v, %v", *urls, err)
 	}
 
@@ -99,7 +112,7 @@ func TestOpenChatReplayDoesNothingWithoutWhatItNeeds(t *testing.T) {
 	} {
 		m := New("test")
 		m.cfg.Chat.Enabled = tc.enabled
-		if err := m.openChatReplay(tc.video, tc.socket); err != nil || m.chatOpened[tc.video.ID] {
+		if err := openReplay(m, tc.video, tc.socket); err != nil || m.chatOpened[tc.video.ID] {
 			t.Errorf("%s: err = %v, opened = %v", name, err, m.chatOpened)
 		}
 	}
@@ -117,7 +130,7 @@ func TestOpenChatReplayStopsTheServerWhenTheWindowFails(t *testing.T) {
 
 	m := New("test")
 	m.cfg.Chat.Enabled = true
-	if err := m.openChatReplay(vodWithChat(), filepath.Join(t.TempDir(), "x.sock")); err == nil || m.chatOpened["abcdefghijk"] {
+	if err := openReplay(m, vodWithChat(), filepath.Join(t.TempDir(), "x.sock")); err == nil || m.chatOpened["abcdefghijk"] {
 		t.Fatalf("the error must come back: %v", err)
 	}
 	if _, err := http.Get(url); err == nil {
@@ -132,7 +145,7 @@ func TestPlayerExitEndsTheChatAndAllowsANewOne(t *testing.T) {
 	m.playing["abcdefghijk"] = "A VOD"
 	m.sockets["abcdefghijk"] = filepath.Join(t.TempDir(), "x.sock")
 
-	if err := m.openChatReplay(vodWithChat(), m.sockets["abcdefghijk"]); err != nil {
+	if err := openReplay(m, vodWithChat(), m.sockets["abcdefghijk"]); err != nil {
 		t.Fatal(err)
 	}
 	session := m.chats["abcdefghijk"]

@@ -1,11 +1,14 @@
 package tui
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/geovannewashington/ytwatch/internal/media"
 	"github.com/geovannewashington/ytwatch/internal/player"
@@ -162,6 +165,67 @@ func fakeMPV(t *testing.T) string {
 	return out
 }
 
+// startMPV runs the command of a playback until mpv has started, and gives the
+// answer to the model.
+func startMPV(t *testing.T, m *Model, cmd tea.Cmd) playerStartedMsg {
+	t.Helper()
+
+	started := make(chan playerStartedMsg, 1)
+	var run func(tea.Cmd)
+	run = func(cmd tea.Cmd) {
+		if cmd == nil {
+			return
+		}
+		switch msg := cmd().(type) {
+		case tea.BatchMsg:
+			for _, next := range msg {
+				go run(next)
+			}
+		case playerStartedMsg:
+			started <- msg
+		}
+	}
+	go run(cmd)
+
+	select {
+	case msg := <-started:
+		m.Update(msg)
+		return msg
+	case <-time.After(5 * time.Second):
+		t.Fatal("mpv was not started")
+		return playerStartedMsg{}
+	}
+}
+
+func TestAPlaybackThatCannotStartIsNotLeftPlaying(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()) // no mpv
+	v := plainVideo("midvideo001")
+	v.WebpageURL = "https://www.youtube.com/watch?v=midvideo001"
+	m, _ := newResumeModel(t, v)
+
+	startMPV(t, m, m.playSelected())
+	if len(m.playing) != 0 || !strings.Contains(m.status, "mpv is not installed") {
+		t.Errorf("playing = %v, status = %q", m.playing, m.status)
+	}
+}
+
+func TestMovingOnKeepsTheLookupOfThePlayingVideo(t *testing.T) {
+	v := plainVideo("midvideo001")
+	v.WebpageURL = "https://www.youtube.com/watch?v=midvideo001"
+	m, _ := newResumeModel(t, v)
+
+	cancelled := false
+	m.streamAsked = lookupName(v.ID, player.Options{Quality: m.quality, AudioOnly: m.audioOnly})
+	m.streamCancel = func() { cancelled = true }
+
+	m.playSelected()
+	m.items = nil // another row, without anything to look up
+	m.prefetchStreams()
+	if cancelled {
+		t.Error("mpv waits for the lookup that was cancelled")
+	}
+}
+
 func mpvArgs(t *testing.T, out string) string {
 	t.Helper()
 
@@ -184,9 +248,11 @@ func TestEnterResumesAndSStartsOver(t *testing.T) {
 	positionFile(t, dir, "midvideo001", 2160)
 	m.SetResume(dir)
 
-	if cmd := m.playSelected(); cmd == nil {
+	cmd := m.playSelected()
+	if cmd == nil {
 		t.Fatal("nothing started")
 	}
+	startMPV(t, m, cmd)
 	args := mpvArgs(t, out)
 	if !strings.Contains(args, "--watch-later-directory="+dir+"\n") || !strings.Contains(args, "--save-position-on-quit\n") ||
 		strings.Contains(args, "--no-resume-playback") {
@@ -199,7 +265,7 @@ func TestEnterResumesAndSStartsOver(t *testing.T) {
 	// s plays the same video from the start (it is playing: leave it first).
 	delete(m.playing, v.ID)
 	os.Remove(out)
-	m.handleKey(runeKey('s'))
+	startMPV(t, m, m.handleKey(runeKey('s')))
 	args = mpvArgs(t, out)
 	if !strings.Contains(args, "--no-resume-playback\n") || !strings.Contains(args, "--save-position-on-quit\n") {
 		t.Errorf("s must start over and still save the new position:\n%s", args)
@@ -217,7 +283,7 @@ func TestAVideoLeftNearItsEndStartsOverOnEnter(t *testing.T) {
 	positionFile(t, dir, "almostdone01", 3500)
 	m.SetResume(dir)
 
-	m.playSelected()
+	startMPV(t, m, m.playSelected())
 	if args := mpvArgs(t, out); !strings.Contains(args, "--no-resume-playback\n") {
 		t.Errorf("a video that counts as watched starts from the start:\n%s", args)
 	}
@@ -252,8 +318,46 @@ func TestAResultWithoutDetailsGetsASocketForALateChatReplay(t *testing.T) {
 	m, _ := newResumeModel(t, v)
 	m.cfg.Chat.Enabled = true
 
-	m.playSelected()
+	startMPV(t, m, m.playSelected())
 	if args := mpvArgs(t, out); !strings.Contains(args, "--input-ipc-server=") {
 		t.Errorf("the chat replay of a stream that is not known yet needs the socket:\n%s", args)
+	}
+}
+
+func TestAFailedStartKeepsTheUndoOfALaterAction(t *testing.T) {
+	m, _ := newResumeModel(t, plainVideo("midvideo001"))
+	failed, later := &undoAction{label: "playback"}, &undoAction{label: "download"}
+
+	m.undo = later
+	m.playerStarted(playerStartedMsg{undo: failed, err: errors.New("no mpv")})
+	if m.undo != later {
+		t.Error("u does not cancel the download any more")
+	}
+
+	m.undo = failed
+	m.playerStarted(playerStartedMsg{undo: failed, err: errors.New("no mpv")})
+	if m.undo != nil {
+		t.Error("there is nothing to undo")
+	}
+}
+
+func TestAPlaybackThatWasUndoneWhileItStartedOpensNoChat(t *testing.T) {
+	fakeMPV(t)
+	v := plainVideo("midvideo001")
+	v.WebpageURL = "https://www.youtube.com/watch?v=midvideo001"
+	v.LiveStatus = "is_live"
+
+	for _, undone := range []bool{false, true} {
+		m, _ := newResumeModel(t, v)
+		m.cfg.Chat.Enabled = true
+
+		cmd := m.playSelected()
+		if undone && !m.tryUndo() {
+			t.Fatal("nothing to undo")
+		}
+		startMPV(t, m, cmd)
+		if m.chatOpened[v.ID] == undone {
+			t.Errorf("undone = %v, chat opened = %v", undone, m.chatOpened[v.ID])
+		}
 	}
 }

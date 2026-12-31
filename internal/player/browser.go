@@ -1,10 +1,12 @@
 package player
 
 import (
+	"context"
 	"fmt"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // chatBrowser is the resolved command used to open the chat window.
@@ -111,7 +113,10 @@ func newChatBrowser(path, command string, extra []string) chatBrowser {
 // defaultBrowserDesktop returns the desktop file name of the default browser,
 // or an empty string when it cannot be read.
 func defaultBrowserDesktop() string {
-	out, err := exec.Command("xdg-settings", "get", "default-web-browser").Output()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	out, err := exec.CommandContext(ctx, "xdg-settings", "get", "default-web-browser").Output()
 	if err != nil {
 		return ""
 	}

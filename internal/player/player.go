@@ -535,8 +535,7 @@ func Start(videos []media.Video, cfg config.Config, opts Options) (*Process, err
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 
-	backend := wm.Detect()
-	before := wm.Snapshot(backend)
+	backend, before := windowsBefore(cfg.MPV.Workspace)
 	if err := cmd.Start(); err != nil {
 		out.Close()
 		if stopUI != nil {
@@ -568,6 +567,18 @@ func Start(videos []media.Video, cfg config.Config, opts Options) (*Process, err
 	}
 
 	return p, nil
+}
+
+// windowsBefore lists the windows that are open before a program starts, so its
+// window can be told apart and moved to workspace. Nothing is asked when there
+// is no workspace to move it to.
+func windowsBefore(workspace string) (wm.Backend, map[string]wm.Window) {
+	if workspace == "" {
+		return nil, nil
+	}
+	backend := wm.Detect()
+
+	return backend, wm.Snapshot(backend)
 }
 
 func OpenYouTubeChat(v media.Video, cfg config.Config) error {
@@ -604,8 +615,8 @@ func OpenChatWindow(url string, cfg config.Config) error {
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = nil, io.Discard, io.Discard
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 
-	backend := wm.Detect()
-	before := wm.Snapshot(backend)
+	workspace := cmp.Or(cfg.Chat.Workspace, cfg.MPV.Workspace)
+	backend, before := windowsBefore(workspace)
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("launch chat browser: %w", err)
 	}
@@ -618,7 +629,7 @@ func OpenChatWindow(url string, cfg config.Config) error {
 		go func() {
 			wm.MoveNew(backend, before, func(w wm.Window) bool {
 				return strings.Contains(strings.ToLower(w.App), browser.name)
-			}, cmp.Or(cfg.Chat.Workspace, cfg.MPV.Workspace))
+			}, workspace)
 			windowPlaced()
 		}()
 	}
