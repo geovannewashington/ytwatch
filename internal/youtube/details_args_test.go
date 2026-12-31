@@ -40,7 +40,34 @@ func TestTheDetailsLookupOfYtDlpAvoidsTheOptionsThatBreakIt(t *testing.T) {
 	if !strings.Contains(args, "player_client=default,web_embedded") || strings.Contains(args, "player_skip") {
 		t.Errorf("args:\n%s", args)
 	}
+	if !strings.Contains(args, "--no-js-runtimes") {
+		t.Errorf("the lookup solves the challenge, which makes it slow:\n%s", args)
+	}
 	if strings.Contains(args, "configs") || strings.Contains(args, "player_client=web") {
 		t.Errorf("the lookup uses an option that breaks yt-dlp:\n%s", args)
+	}
+}
+
+func TestTheDetailsLookupWorksWithAnOlderYtDlp(t *testing.T) {
+	t.Cleanup(func() { oldYtDlp.Store(false) })
+	dir := t.TempDir()
+	fake := `#!/bin/sh
+case "$*" in
+  *--no-js-runtimes*) echo "yt-dlp: error: no such option: --no-js-runtimes" >&2; exit 2 ;;
+esac
+printf '%s\n' '{"id":"h5LzbfKUomI","title":"T","description":"About it"}'
+`
+	if err := os.WriteFile(filepath.Join(dir, "yt-dlp"), []byte(fake), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	v := media.Video{ID: "h5LzbfKUomI", WebpageURL: "https://www.youtube.com/watch?v=h5LzbfKUomI"}
+	for range 2 {
+		var got media.Video
+		err := fetchGroup(context.Background(), []media.Video{v}, locale.Locale{}, func(d media.Video) { got = d })
+		if err != nil || got.Description != "About it" {
+			t.Errorf("details = %+v, %v", got, err)
+		}
 	}
 }

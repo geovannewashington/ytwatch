@@ -1094,6 +1094,22 @@ func fetchGroup(
 	ctx, cancel := context.WithTimeout(parent, 15*time.Second+time.Duration(len(group)-1)*9*time.Second)
 	defer cancel()
 
+	err := runGroup(ctx, group, loc, found)
+	if err != nil && strings.Contains(err.Error(), "no such option: "+noRuntimes) && !oldYtDlp.Swap(true) {
+		err = runGroup(ctx, group, loc, found)
+	}
+
+	return err
+}
+
+// noRuntimes is an option that an older yt-dlp does not know. It then stops
+// with an error, and oldYtDlp remembers to leave the option out.
+const noRuntimes = "--no-js-runtimes"
+
+var oldYtDlp atomic.Bool
+
+// runGroup is one run of yt-dlp for fetchGroup.
+func runGroup(ctx context.Context, group []media.Video, loc locale.Locale, found func(media.Video)) error {
 	playlist := group[0].IsPlaylist()
 	args := []string{
 		"--dump-single-json", "--no-warnings", "--no-progress", "--skip-download",
@@ -1120,9 +1136,16 @@ func fetchGroup(
 	// "configs" is never skipped, and the "web" client is not asked for: with
 	// either, yt-dlp 2026.12.06 fails with "cannot access local variable
 	// 'new_player_ytcfg'".
+	//
+	// No JavaScript runtime is used: solving the challenge of the player script
+	// takes longer than the rest together, and only playing needs it. Without it
+	// a lookup takes half the time.
 	var youtubeArgs []string
 	if !playlist {
 		youtubeArgs = []string{"player_client=default,web_embedded"}
+		if !oldYtDlp.Load() {
+			args = append(args, noRuntimes)
+		}
 	}
 	args = append(loc.YtDlpArgs(youtubeArgs...), args...)
 
