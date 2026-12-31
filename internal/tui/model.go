@@ -48,7 +48,6 @@ const (
 	// least, and a pane narrower than its text would wrap the lines, making the
 	// frame taller than the terminal.
 	minPreviewWidth = 12
-	maxWidth        = 160 // wider terminals get empty margins, so the layout keeps its shape
 )
 
 type searchStartedMsg struct {
@@ -238,7 +237,7 @@ type Model struct {
 	click        lastClick        // the last click on a result, for the double click
 	drag         dragState        // what the held mouse button is doing
 	mouseOn      bool             // the terminal sends the mouse to ytwatch (m turns it on and off)
-	margin       int              // empty columns left of the layout when the terminal is wider than maxWidth
+	margin       int              // empty columns left of the layout when the terminal is wider than [ui] max_width
 	confirmQuit  bool             // waiting for y/n after q or Ctrl+C
 	confirm      *confirmation    // a question in the footer, waiting for y
 	undo         *undoAction
@@ -1242,7 +1241,10 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(m.settleThumbnail(), m.animatePlaying())
 
 	case tea.WindowSizeMsg:
-		m.width, m.height = min(msg.Width, maxWidth), msg.Height
+		m.width, m.height = msg.Width, msg.Height
+		if limit := m.cfg.UI.MaxWidth; limit > 0 {
+			m.width = min(m.width, limit)
+		}
 		m.margin = (msg.Width - m.width) / 2
 		if m.width < wideWidth {
 			m.focus = resultsPane
@@ -2971,7 +2973,11 @@ func (m *Model) thumbRows() int {
 	if m.output.Mode == preview.ModeOff {
 		return 0
 	}
-	rows := max(0, min(8, m.bodyHeight()-10))
+	limit := 8
+	if m.width > 160 { // a small font: the room is there, and 8 rows are tiny
+		limit = min(16, max(limit, m.bodyHeight()/4))
+	}
+	rows := max(0, min(limit, m.bodyHeight()-10))
 	if v, ok := m.selectedVideo(); ok && v.IsChannel() {
 		return channelPictureRows(rows)
 	}
@@ -3586,7 +3592,8 @@ func tickAnimation() tea.Cmd {
 	return tea.Tick(animationInterval, func(time.Time) tea.Msg { return animationMsg{} })
 }
 
-// View draws the interface, centered when the terminal is wider than maxWidth.
+// View draws the interface, centered when the terminal is wider than [ui]
+// max_width.
 func (m *Model) View() string {
 	view := m.layout()
 	if m.margin > 0 {
@@ -4445,7 +4452,12 @@ func (m *Model) renderPreview(width, height int) string {
 	return strings.Join(lines, "\n")
 }
 
+// footerMargin puts the ends of the footer below the text of the panes, which
+// have a border and a space at each side.
+const footerMargin = 2
+
 func (m *Model) renderFooter() string {
+	width := m.width - 2*footerMargin
 	status := m.dressUndo(m.status)
 	prefix := ""
 	if len(m.playing) > 0 {
@@ -4526,7 +4538,7 @@ func (m *Model) renderFooter() string {
 		segments = append([]segment{{m.quality, 4}}, segments...)
 	}
 	if summary := m.filters.Summary(); summary != "" {
-		segments = append([]segment{{truncate(strings.ReplaceAll(summary, ", ", " · "), max(10, m.width/3)), 3}}, segments...)
+		segments = append([]segment{{truncate(strings.ReplaceAll(summary, ", ", " · "), max(10, width/3)), 3}}, segments...)
 	}
 
 	// The message keeps at least this much room.
@@ -4539,7 +4551,7 @@ func (m *Model) renderFooter() string {
 
 		return strings.Join(parts, " · ")
 	}
-	for len(segments) > 1 && m.width-lipgloss.Width(join())-2-lipgloss.Width(prefix)-lipgloss.Width(suffix) < minMessage {
+	for len(segments) > 1 && width-lipgloss.Width(join())-2-lipgloss.Width(prefix)-lipgloss.Width(suffix) < minMessage {
 		drop := 0
 		for i, sg := range segments {
 			if sg.priority >= segments[drop].priority {
@@ -4550,10 +4562,12 @@ func (m *Model) renderFooter() string {
 	}
 
 	right := footerStyle.Render(join())
-	leftWidth := max(10, m.width-lipgloss.Width(right)-2-lipgloss.Width(prefix)-lipgloss.Width(suffix))
+	leftWidth := max(10, width-lipgloss.Width(right)-2-lipgloss.Width(prefix)-lipgloss.Width(suffix))
 	left := prefix + renderStatus(status, style, leftWidth) + suffix
 
-	return left + "  " + right
+	margin := strings.Repeat(" ", footerMargin)
+
+	return margin + left + "  " + right
 }
 
 // selectionSummary is what the footer says about the selected result when

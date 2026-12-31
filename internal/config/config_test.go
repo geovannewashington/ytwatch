@@ -488,3 +488,22 @@ func TestRemoveWatchedIsOnByDefaultAndCheckedWhenSet(t *testing.T) {
 		t.Fatal("a text value was accepted")
 	}
 }
+
+func TestMaxWidthIsTheWholeTerminalUnlessSet(t *testing.T) {
+	if got := Default().UI.MaxWidth; got != 0 {
+		t.Errorf("default max_width = %d, want 0", got)
+	}
+
+	for raw, want := range map[string]int{"0": 0, "100": 100, "160": 160} {
+		cfg, err := Parse("[ui]\nmax_width = " + raw + "\n")
+		if err != nil || cfg.UI.MaxWidth != want {
+			t.Errorf("max_width = %s: %d, %v", raw, cfg.UI.MaxWidth, err)
+		}
+	}
+
+	for _, bad := range []string{"-1", "99", "1001", "wide"} {
+		if _, err := Parse("[ui]\nmax_width = " + bad + "\n"); err == nil {
+			t.Errorf("max_width = %s should be refused", bad)
+		}
+	}
+}

@@ -994,8 +994,20 @@ func TestALeadingSlashIsNotPartOfTheSearch(t *testing.T) {
 	}
 }
 
-func TestWideTerminalKeepsTheLayoutWidthAndCentersIt(t *testing.T) {
+func TestWideTerminalIsUsedWhole(t *testing.T) {
 	m := New("test")
+	m.Update(tea.WindowSizeMsg{Width: 300, Height: 80})
+	if m.width != 300 || m.margin != 0 {
+		t.Fatalf("width=%d margin=%d", m.width, m.margin)
+	}
+}
+
+func TestMaxWidthKeepsTheLayoutWidthAndCentersIt(t *testing.T) {
+	const maxWidth = 160
+	cfg := config.Default()
+	cfg.UI.MaxWidth = maxWidth
+	m := New("test")
+	m.SetConfig(cfg)
 	m.Update(tea.WindowSizeMsg{Width: 300, Height: 40})
 	if m.width != maxWidth || m.margin != (300-maxWidth)/2 {
 		t.Fatalf("width=%d margin=%d", m.width, m.margin)

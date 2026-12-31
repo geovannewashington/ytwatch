@@ -57,6 +57,7 @@ remove_watched = true         # a saved video leaves the list when you watch it 
 [ui]
 animations = "full"           # full, minimal (only progress) or off
 results_width = 53            # percent of the width of the results pane, 25 to 75 (← → resize it, = resets)
+max_width = 0                 # most columns to use, 100 to 1000, in the middle of a wider terminal; 0: all of them
 mouse = true                  # wheel, click, double click, drag (m turns it on and off: off lets the terminal copy text)
 relative_numbers = false      # show the distance to the selected result, so 5j reaches it
 fps = 60                      # most times a second the screen is drawn, 1 to 120 (--fps N for one run)

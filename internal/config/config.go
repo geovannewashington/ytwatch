@@ -140,13 +140,22 @@ const (
 	MaxFPS = 120
 )
 
+// MaxWidth is the most columns the interface uses, from MinMaxWidth (below it
+// there is no room for the preview) to MaxMaxWidth, or 0 for the whole terminal.
+const (
+	MinMaxWidth = 100
+	MaxMaxWidth = 1000
+)
+
 // UI configures how the interface moves. Animations is "full" (the default),
 // "minimal" (only the ones that show progress) or "off". ResultsWidth is the
 // percent of the width the results pane takes; the preview has the rest. FPS
-// is the most times a second the screen is drawn.
+// is the most times a second the screen is drawn. MaxWidth is the most columns
+// it uses, in the middle of a wider terminal; 0 (the default) uses them all.
 type UI struct {
 	Animations   string
 	ResultsWidth int
+	MaxWidth     int
 	FPS          int
 	// RelativeNumbers shows, left of each result, how many rows it is from the
 	// selected one, so that a count such as 5j reaches it.
@@ -504,6 +513,13 @@ func (c *Config) set(section, key, raw string) error {
 	case "ui.results_width":
 		if c.UI.ResultsWidth, err = parseBoundedInt(raw, MaxResultsWidth); err == nil && c.UI.ResultsWidth < MinResultsWidth {
 			err = fmt.Errorf("%d is below %d", c.UI.ResultsWidth, MinResultsWidth)
+		}
+
+	case "ui.max_width":
+		if raw == "0" {
+			c.UI.MaxWidth = 0
+		} else if c.UI.MaxWidth, err = parseBoundedInt(raw, MaxMaxWidth); err == nil && c.UI.MaxWidth < MinMaxWidth {
+			err = fmt.Errorf("%d is below %d (0 uses the whole terminal)", c.UI.MaxWidth, MinMaxWidth)
 		}
 
 	case "ui.fps":
