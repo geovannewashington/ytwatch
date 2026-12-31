@@ -164,8 +164,15 @@ func WatchEnd(ctx context.Context, socket string, ended *atomic.Bool) {
 			Event string `json:"event"`
 			Name  string `json:"name"`
 			Data  bool   `json:"data"`
+			// Reason is why a file ended. Audio does not wait at its end, so
+			// this is how it is known there.
+			Reason string `json:"reason"`
 		}
-		if json.Unmarshal(line, &event) == nil && event.Event == "property-change" && event.Name == "eof-reached" && event.Data {
+		if json.Unmarshal(line, &event) != nil {
+			continue
+		}
+		if event.Event == "property-change" && event.Name == "eof-reached" && event.Data ||
+			event.Event == "end-file" && event.Reason == "eof" {
 			ended.Store(true)
 		}
 	}

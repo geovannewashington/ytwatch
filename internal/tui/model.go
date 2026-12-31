@@ -120,6 +120,8 @@ type thumbnailLoadedMsg struct {
 }
 
 type playerExitedMsg struct {
+	process *player.Process
+
 	ids    []string // everything that was in this mpv: one video, or a queue
 	videos []media.Video
 	opts   player.Options
@@ -240,6 +242,7 @@ type Model struct {
 	margin       int              // empty columns left of the layout when the terminal is wider than [ui] max_width
 	confirmQuit  bool             // waiting for y/n after q or Ctrl+C
 	gifs         commentGIFs      // the pictures of the comments that are open
+	audio        audioPlayback    // the audio that plays without a window
 	confirm      *confirmation    // a question in the footer, waiting for y
 	undo         *undoAction
 
@@ -503,6 +506,7 @@ func (m *Model) Init() tea.Cmd {
 
 func (m *Model) Close() {
 	m.cancel()
+	m.stopAudio()
 	// Let yt-dlp stop on its own, so it keeps the partial files.
 	m.dlWG.Wait()
 
@@ -1191,6 +1195,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = tea.Batch(cmd, tick)
 	}
 
+	if tick := m.tickAudio(); tick != nil {
+		cmd = tea.Batch(cmd, tick)
+	}
+
 	if gifs := m.syncGIFs(); gifs != nil {
 		cmd = tea.Batch(cmd, gifs)
 	}
@@ -1313,6 +1321,14 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case gifFramesMsg:
 		m.gifFramesRead(msg)
+		return m, nil
+
+	case audioChangedMsg:
+		m.readAudio()
+		return m, m.animatePlaying()
+
+	case audioTickMsg:
+		m.audio.ticking = false // Update starts the next tick if audio still plays
 		return m, nil
 
 	case gifCoveredMsg:
@@ -1486,6 +1502,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case playerExitedMsg:
 		m.refreshProgress() // mpv wrote the position when it quit
+		if m.audio.process == msg.process {
+			m.audio = audioPlayback{ticking: m.audio.ticking}
+		}
 
 		for _, id := range msg.ids {
 			delete(m.playing, id)
@@ -1556,7 +1575,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case animationMsg:
 		m.animating = false
-		if len(m.playing) > 0 {
+		if m.playbackMoves() {
 			m.spinnerFrame = (m.spinnerFrame + 1) % len(eqFrames)
 		}
 		return m, m.animatePlaying()
@@ -1608,6 +1627,10 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 
 			return m, nil
+		}
+
+		if m.audio.focused {
+			return m, m.handlePlayerKey(msg)
 		}
 
 		if m.searchMode {
@@ -2064,6 +2087,10 @@ func (m *Model) handleKey(msg tea.KeyMsg) tea.Cmd {
 	m.countPrefix = ""
 
 	switch key {
+	case "p":
+		m.focusPlayer()
+		return nil
+
 	case "q":
 		// q first closes the layer the user is in, like Esc does.
 		if m.selecting() {
@@ -3340,6 +3367,10 @@ func (m *Model) startPlayerWith(videos []media.Video, opts player.Options) tea.C
 	opts = m.resumeOptions(videos, opts)
 	opts.WatchEnd = m.wantsEnd(videos)
 
+	if opts.AudioOnly {
+		m.stopAudio() // there is one at a time
+	}
+
 	ids := make([]string, len(videos))
 	for i, v := range videos {
 		ids[i] = v.ID
@@ -3348,7 +3379,7 @@ func (m *Model) startPlayerWith(videos []media.Video, opts player.Options) tea.C
 	m.keepLookup(videos, opts)
 
 	if len(videos) > 1 {
-		m.status = fmt.Sprintf("Playing %d videos"+noteMark+"< and > in the player skip", len(videos))
+		m.status = fmt.Sprintf("Playing %d videos"+noteMark+"< and > skip", len(videos))
 	} else {
 		m.status = "Playing" + noteMark + displayTitle(videos[0])
 		if text := m.resumeStatus(videos, opts); text != "" {
@@ -3357,6 +3388,9 @@ func (m *Model) startPlayerWith(videos []media.Video, opts player.Options) tea.C
 	}
 
 	start := &launch{}
+	if opts.AudioOnly {
+		m.audio.start, m.audio.ids = start, ids
+	}
 	undo := &undoAction{label: "playback", until: time.Now().Add(undoWindow), cancel: start.cancel}
 	m.undo = undo
 	if !videos[0].IsCurrentlyLive() || len(videos) > 1 {
@@ -3390,9 +3424,19 @@ func (m *Model) playerStarted(msg playerStartedMsg) tea.Cmd {
 		if m.undo == msg.undo { // not that of a later action
 			m.undo = nil
 		}
+		if m.audio.start == msg.start {
+			m.audio = audioPlayback{ticking: m.audio.ticking}
+		}
 		m.status = msg.err.Error()
 
 		return nil
+	}
+
+	if m.audio.start == msg.start {
+		m.audio.process, m.audio.remote = msg.process, msg.process.Remote()
+		if send := m.send; send != nil {
+			m.audio.remote.OnChange(func() { send(audioChangedMsg{}) })
+		}
 	}
 
 	cmds := []tea.Cmd{waitForPlayer(msg.process, msg.ids, msg.videos, msg.opts)}
@@ -3603,7 +3647,7 @@ func waitForPlayer(
 	return func() tea.Msg {
 		err := cmd.Wait()
 
-		return playerExitedMsg{ids: ids, videos: videos, opts: opts, err: err, ended: cmd.Ended()}
+		return playerExitedMsg{process: cmd, ids: ids, videos: videos, opts: opts, err: err, ended: cmd.Ended()}
 	}
 }
 
@@ -3611,12 +3655,21 @@ func waitForPlayer(
 // screen again, so it stops while nobody looks at the terminal, and [ui]
 // animations turns it off.
 func (m *Model) animatePlaying() tea.Cmd {
-	if m.animating || m.unfocused || len(m.playing) == 0 || m.animations != animFull {
+	if m.animating || m.unfocused || !m.playbackMoves() || m.animations != animFull {
 		return nil
 	}
 	m.animating = true
 
 	return tickAnimation()
+}
+
+// playbackMoves reports whether something plays that is not a paused audio.
+func (m *Model) playbackMoves() bool {
+	if !m.audioPlays() {
+		return len(m.playing) > 0
+	}
+
+	return m.audioMoves() || len(m.playing) > len(m.audio.ids)
 }
 
 func tickAnimation() tea.Cmd {
@@ -3679,6 +3732,8 @@ func (m *Model) question() string {
 	switch {
 	case m.confirm != nil:
 		return m.confirm.prompt + " y/n"
+	case m.confirmQuit && m.audioPlays():
+		return "Quit and stop the audio? y/n"
 	case m.confirmQuit:
 		return "Quit? y/n"
 	}
@@ -3710,6 +3765,8 @@ func (m *Model) withQuestion(screen string) string {
 // screen (?) has all the keys.
 func (m *Model) keyHints() string {
 	switch {
+	case m.audio.focused:
+		return "Audio has the mpv keys: Space pause · Left/Right seek · 9/0 volume · [ ] speed · q stop · Esc back"
 	case m.searchMode && m.query == "" && len(m.items) == 0:
 		return "Enter search · Up/Down earlier searches · Esc, then ? for help"
 	case m.searchMode && m.narrowTyping:
@@ -3762,6 +3819,9 @@ func (m *Model) keyHints() string {
 	}
 	if m.channel != nil {
 		extras = append([]string{"Tab tabs"}, extras...)
+	}
+	if m.audioPlays() {
+		extras = append([]string{"p player keys"}, extras...)
 	}
 
 	// Every key has a priority, 1 is the most important. When the line is too
@@ -4500,12 +4560,14 @@ func (m *Model) renderFooter() string {
 			}
 		}
 	}
+	showAudio := m.audioPlays()
 
 	if len(m.downloading) > 0 && len(m.playing) == 0 && m.animations != animOff {
 		prefix = searchStyle.Render(spinnerFrame(m.now())) + " "
 	}
 
 	if m.selecting() {
+		showAudio = false
 		status = m.visualStatus()
 	}
 
@@ -4515,12 +4577,14 @@ func (m *Model) renderFooter() string {
 	}
 
 	if m.searchError != "" && len(m.items) == 0 {
+		showAudio = false
 		status = "Search failed" // the pane has the reason
 		style = errorStyle
 		prefix = ""
 	}
 
 	if question := m.question(); question != "" {
+		showAudio = false
 		status = question
 		style = shortBadgeStyle // yellow in every theme
 		prefix = ""
@@ -4562,7 +4626,9 @@ func (m *Model) renderFooter() string {
 	if !m.mouseOn {
 		segments = append([]segment{{"mouse off", 4}}, segments...)
 	}
-	if m.audioOnly {
+	if m.audio.focused {
+		segments = append([]segment{{"mpv keys", 1}}, segments...)
+	} else if m.audioOnly {
 		segments = append([]segment{{"♪ audio", 3}}, segments...)
 	}
 	if m.quality != "" && m.quality != quality.Best {
@@ -4595,6 +4661,9 @@ func (m *Model) renderFooter() string {
 	right := footerStyle.Render(join())
 	leftWidth := max(10, width-lipgloss.Width(right)-2-lipgloss.Width(prefix)-lipgloss.Width(suffix))
 	left := prefix + renderStatus(status, style, leftWidth) + suffix
+	if showAudio {
+		left = m.renderAudio(width - lipgloss.Width(right) - 2)
+	}
 
 	margin := strings.Repeat(" ", footerMargin)
 
@@ -4808,6 +4877,7 @@ func helpRows() []helpRow {
 		{"PLAY", "s", "Play from the start", 3},
 		{"PLAY", "d  D", "Download / downloads panel", 2},
 		{"PLAY", "a  Q", "Audio only / quality", 4},
+		{"PLAY", "p  Esc", "Audio: mpv keys / back", 4},
 		{"PLAY", "u", "Undo a play, pause a download", 5},
 		{"PLAY", "B", "Browse a playlist", 3},
 		{"PLAY", "C", "Read the comments", 3},

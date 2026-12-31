@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"runtime/debug"
 	"strings"
+	"syscall"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -179,6 +181,15 @@ func main() {
 	}
 	program := tea.NewProgram(model, options...)
 	model.Attach(program.Send)
+
+	// When the terminal is closed, the programs that ytwatch started have to end
+	// too, so it quits as usual instead of dying.
+	hangup := make(chan os.Signal, 1)
+	signal.Notify(hangup, syscall.SIGHUP)
+	go func() {
+		<-hangup
+		program.Quit()
+	}()
 
 	if _, err := program.Run(); err != nil {
 		model.Close()

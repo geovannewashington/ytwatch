@@ -60,7 +60,8 @@ const keyGroups = [
       [["Enter"], "Play"],
       [["s"], "Play from the start"],
       [["Q"], "Quality"],
-      [["a"], "Audio only"],
+      [["a"], "Audio only, with no window"],
+      [["p", "Esc"], "Audio: use the mpv keys, go back"],
       [["d", "D"], "Download, downloads panel"],
     ],
   },
@@ -250,7 +251,9 @@ const problems = [
 
         <h3>Playing and saving</h3>
         <p>
-          ytwatch remembers where you stopped, and mpv keeps playing if you quit. Subtitles start
+          ytwatch remembers where you stopped, and mpv keeps playing if you quit. Audio
+          only has no window: press <kbd>p</kbd> and every key works as in mpv, also those of your
+          input.conf, until <kbd>Esc</kbd>. It stops when you quit. Subtitles start
           off: use the <kbd>CC</kbd> button. <kbd>w</kbd> saves a video for later. It leaves the
           list when you finish it.
         </p>

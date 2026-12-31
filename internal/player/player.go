@@ -58,6 +58,8 @@ type Process struct {
 	stopWatch context.CancelFunc
 	watchDone chan struct{} // closed when the watch of the end has read all mpv said
 
+	remote *Remote // only for audio, see Remote
+
 	// stopUI ends the download of the pictures of the seek bar, and uiDone is
 	// closed when it is over. Both are nil without the controls of ytwatch.
 	stopUI context.CancelFunc
@@ -72,6 +74,9 @@ func (p *Process) Socket() string {
 
 	return filepath.Join(p.workDir, socketName)
 }
+
+// Remote controls the playback, or is nil when mpv has a window for that.
+func (p *Process) Remote() *Remote { return p.remote }
 
 // Ended reports whether the video played to its end. It is only known when
 // Options.WatchEnd was set.
@@ -89,6 +94,9 @@ func (p *Process) cleanUp() {
 		case <-time.After(time.Second):
 		}
 		p.stopWatch()
+	}
+	if p.remote != nil {
+		p.remote.close()
 	}
 	if p.stopUI != nil {
 		p.stopUI()
@@ -200,8 +208,8 @@ func shorten(line string) string {
 
 // Options are the choices made in the interface for one playback.
 type Options struct {
-	// AudioOnly makes mpv skip the video stream; the window stays so playback
-	// can still be controlled.
+	// AudioOnly makes mpv play only the audio, with no window. It is controlled
+	// with Process.Remote, and it ends when ytwatch does.
 	AudioOnly bool
 	// Quality is a level of package quality; empty or "best" has no limit.
 	Quality string
@@ -432,20 +440,19 @@ func Start(videos []media.Video, cfg config.Config, opts Options) (*Process, err
 	format, extractor := lookupSettings(cfg, opts)
 
 	args := []string{
-		"--force-window=immediate", "--quiet", "--title=" + mpvTitlePrefix + title,
+		"--quiet", "--title=" + mpvTitlePrefix + title,
+		"--ytdl-raw-options-append=extractor-args=" + extractor,
+		"--ytdl-format=" + format,
+	}
+	if !opts.AudioOnly {
 		// The window stays on the last frame when the video ends, instead of
 		// closing at once. In a queue only the last video stays. The args of the
 		// config come later, so "--keep-open=no" there turns it off.
-		"--keep-open=yes",
-		"--ytdl-raw-options-append=extractor-args=" + extractor,
-	}
-	args = append(args, "--ytdl-format="+format)
-	if opts.AudioOnly {
-		args = append(args, "--no-video")
+		args = append(args, "--force-window=immediate", "--keep-open=yes")
 	}
 
 	// Forcing the Wayland context would break mpv on X11 sessions.
-	if os.Getenv("WAYLAND_DISPLAY") != "" {
+	if os.Getenv("WAYLAND_DISPLAY") != "" && !opts.AudioOnly {
 		args = append(args, "--gpu-context=wayland")
 	}
 	if cfg.MPV.CookiesFromBrowser != "" {
@@ -466,7 +473,7 @@ func Start(videos []media.Video, cfg config.Config, opts Options) (*Process, err
 	var workDir string
 	var stopUI context.CancelFunc
 	var uiDone <-chan struct{}
-	wantUI := cfg.MPV.UI != "mpv"
+	wantUI := cfg.MPV.UI != "mpv" && !opts.AudioOnly
 
 	wantSocket := opts.ControlSocket || opts.WatchEnd
 
@@ -502,6 +509,11 @@ func Start(videos []media.Video, cfg config.Config, opts Options) (*Process, err
 	}
 
 	args = append(args, cfg.MPV.Args...)
+	if opts.AudioOnly {
+		// These come after the args of the config, and win over mpv.conf: a window,
+		// or an mpv that waits at the end without one, could not be closed.
+		args = append(args, "--no-video", "--force-window=no", "--keep-open=no", "--idle=no", "--input-ipc-client="+remoteFD)
+	}
 
 	var env []string
 	if cfg.MPV.Prefetch {
@@ -535,9 +547,30 @@ func Start(videos []media.Video, cfg config.Config, opts Options) (*Process, err
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 
+	var remote *Remote
+	var remoteEnd *os.File
+	if opts.AudioOnly {
+		if remote, remoteEnd, err = newRemote(); err != nil {
+			out.Close()
+			if workDir != "" {
+				_ = os.RemoveAll(workDir)
+			}
+
+			return nil, fmt.Errorf("control mpv: %w", err)
+		}
+		cmd.ExtraFiles = []*os.File{remoteEnd}
+	}
+
 	backend, before := windowsBefore(cfg.MPV.Workspace)
-	if err := cmd.Start(); err != nil {
+	err = cmd.Start()
+	if remoteEnd != nil {
+		remoteEnd.Close() // mpv has its own copy
+	}
+	if err != nil {
 		out.Close()
+		if remote != nil {
+			remote.close()
+		}
 		if stopUI != nil {
 			stopUI()
 			<-uiDone
@@ -549,14 +582,18 @@ func Start(videos []media.Video, cfg config.Config, opts Options) (*Process, err
 		return nil, fmt.Errorf("launch mpv: %w", err)
 	}
 
-	go func() {
-		wm.MoveNew(backend, before, func(w wm.Window) bool {
-			return strings.HasPrefix(w.Title, mpvTitlePrefix)
-		}, cfg.MPV.Workspace)
-		windowPlaced()
-	}()
+	if remote != nil {
+		go remote.follow()
+	} else {
+		go func() {
+			wm.MoveNew(backend, before, func(w wm.Window) bool {
+				return strings.HasPrefix(w.Title, mpvTitlePrefix)
+			}, cfg.MPV.Workspace)
+			windowPlaced()
+		}()
+	}
 
-	p := &Process{cmd: cmd, out: out, workDir: workDir, hasSocket: wantSocket, stopUI: stopUI, uiDone: uiDone}
+	p := &Process{cmd: cmd, out: out, workDir: workDir, hasSocket: wantSocket, remote: remote, stopUI: stopUI, uiDone: uiDone}
 	if opts.WatchEnd {
 		ctx, stop := context.WithCancel(context.Background())
 		p.stopWatch, p.watchDone = stop, make(chan struct{})
