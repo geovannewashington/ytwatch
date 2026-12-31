@@ -626,26 +626,77 @@ func mark(v *media.Video, badges map[string]pageBadge) {
 }
 
 // withLateBadges is withPageBadges for a query that mostly has no badges to
-// give: the results page at source is downloaded at the same time as yt-dlp
-// lists, but it is only read when a channel comes, which most of the results
-// are not.
-func withLateBadges(ctx context.Context, source string, loc locale.Locale, emit func(Event)) func(Event) {
-	fetch := fetchResultsPage // read here, not in the goroutine, which can outlive a test
-	pages := make(chan []byte, 1)
-	go func() { pages <- fetchPage(ctx, source, loc, fetch) }()
-
+// give: the results page (see startPage) is only read when a channel comes,
+// which most of the results are not.
+func withLateBadges(page func() []byte, emit func(Event)) func(Event) {
 	var badges map[string]pageBadge
 	read := false
 
 	return func(e Event) {
 		if e.Kind == EventResult && e.Video.IsChannel() {
 			if !read {
-				badges, read = parseChannelBadges(<-pages), true
+				badges, read = parseChannelBadges(page()), true
 			}
 			mark(&e.Video, badges)
 		}
 		emit(e)
 	}
+}
+
+// startPage downloads the results page at source in the background. The function
+// it returns waits for the page, which is nil when it cannot be read. It can be
+// called from several goroutines.
+func startPage(ctx context.Context, source string, loc locale.Locale) func() []byte {
+	fetch := fetchResultsPage // read here, not in the goroutine, which can outlive a test
+	var page []byte
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+		page = fetchPage(ctx, source, loc, fetch)
+	}()
+
+	return func() []byte {
+		<-done
+		return page
+	}
+}
+
+// parseTopChannel finds the channel among the first results of a results page,
+// the way runQueryFrom finds it in what yt-dlp lists. An empty id means that
+// there is none, and ok is false when the page is not one with results.
+func parseTopChannel(page []byte) (id, name string, ok bool) {
+	var data any
+	if found, err := decodeAfter(page, initialDataMarker, &data); err != nil || !found {
+		return "", "", false
+	}
+
+	sections, _ := dig(data, "contents", "twoColumnSearchResultsRenderer", "primaryContents",
+		"sectionListRenderer", "contents").([]any)
+	rows := 0
+	for _, section := range sections {
+		items, _ := dig(section, "itemSectionRenderer", "contents").([]any)
+		for _, item := range items {
+			if channel := dig(item, "channelRenderer"); channel != nil {
+				id, _ = dig(channel, "channelId").(string)
+				name, _ = dig(channel, "title", "simpleText").(string)
+
+				return id, name, id != "" && name != ""
+			}
+
+			// A shelf has several videos in one item.
+			walkObjects(item, func(object map[string]any) {
+				if object["videoRenderer"] != nil || object["lockupViewModel"] != nil {
+					rows++
+				}
+			})
+			if rows >= channelLookahead {
+				return "", "", true
+			}
+		}
+	}
+
+	return "", "", rows > 0
 }
 
 // fetchPageBadges reads the results page at source and parses its badges. It

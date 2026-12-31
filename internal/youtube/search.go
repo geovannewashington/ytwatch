@@ -435,6 +435,7 @@ func SearchPage(
 		if page == 1 {
 			mainStart, mainEnd = 0, 0 // the search spec carries the count
 		}
+		resultsPage := startPage(searchCtx, resultsURL(query, Filters{}), loc)
 		queries = append(queries, func() queryResult {
 			defer channel.listed()
 
@@ -449,7 +450,7 @@ func SearchPage(
 				hidden,
 				&seen,
 				&uniqueCount,
-				withLateBadges(searchCtx, resultsURL(query, Filters{}), loc, emit),
+				withLateBadges(resultsPage, emit),
 			)
 		})
 		if !skipLive {
@@ -476,7 +477,7 @@ func SearchPage(
 		}
 		if !skipLive && channel != nil {
 			queries = append(queries, func() queryResult {
-				return runChannelStreams(searchCtx, query, loc, channel, &seen, &uniqueCount, emit)
+				return runChannelStreams(searchCtx, query, resultsPage, loc, channel, &seen, &uniqueCount, emit)
 			})
 		}
 		// Hidden kinds are not even requested.
@@ -739,6 +740,45 @@ func runQueryFrom(
 	return queryResult{rows: rows, listed: listed, total: total}
 }
 
+// lookUpChannel tells channel which one YouTube matches to the query. The page
+// is downloaded for the badges anyway, so it is read first: yt-dlp would
+// download the same page again, in a program of its own.
+func lookUpChannel(
+	ctx context.Context,
+	query string,
+	resultsPage func() []byte,
+	loc locale.Locale,
+	channel *topChannel,
+) queryResult {
+	if id, name, ok := parseTopChannel(resultsPage()); ok {
+		if id != "" {
+			channel.settle(id, name)
+		} else {
+			channel.finish()
+		}
+
+		return queryResult{}
+	}
+
+	// The videos of the page are not used: the search has its own sources. The
+	// lookup only tells the channel to channel, so it has its own seen set.
+	var lookupSeen sync.Map
+	var lookupCount atomic.Int64
+	return runQueryFrom(
+		ctx,
+		resultsURL(query, Filters{}),
+		0,
+		channelLookahead*2,
+		loc,
+		mainRanking,
+		channel,
+		nil,
+		&lookupSeen,
+		&lookupCount,
+		func(Event) {},
+	)
+}
+
 // channelStreamsCount is how many entries of the Streams tab are read. Streams
 // that have not started come first, so it must be more than the live ones.
 const channelStreamsCount = 40
@@ -757,29 +797,14 @@ const channelStreamsCount = 40
 func runChannelStreams(
 	ctx context.Context,
 	query string,
+	resultsPage func() []byte,
 	loc locale.Locale,
 	channel *topChannel,
 	seen *sync.Map,
 	uniqueCount *atomic.Int64,
 	emit func(Event),
 ) queryResult {
-	// The videos of the page are not used: the search has its own sources. The
-	// lookup only tells the channel to channel, so it has its own seen set.
-	var lookupSeen sync.Map
-	var lookupCount atomic.Int64
-	result := runQueryFrom(
-		ctx,
-		resultsURL(query, Filters{}),
-		0,
-		channelLookahead*2,
-		loc,
-		mainRanking,
-		channel,
-		nil,
-		&lookupSeen,
-		&lookupCount,
-		func(Event) {},
-	)
+	result := lookUpChannel(ctx, query, resultsPage, loc, channel)
 	id := channel.wait(ctx)
 	if id == "" {
 		return result

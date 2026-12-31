@@ -630,3 +630,78 @@ printf '%s\n' '{"id":"@maker","channel":"Maker","channel_id":"UCmaker00000000000
 		t.Errorf("a channel that cannot be read is an error: %d results, %v", len(results), done.Err)
 	}
 }
+
+// resultsPage is a results page with these items.
+func resultsPage(items string) []byte {
+	return []byte(`<script>var ytInitialData = {"contents":{"twoColumnSearchResultsRenderer":{"primaryContents":` +
+		`{"sectionListRenderer":{"contents":[{"itemSectionRenderer":{"contents":[` + items + `]}}]}}}}};</script>`)
+}
+
+func TestTheTopChannelIsReadFromTheFirstResultsOfThePage(t *testing.T) {
+	const video = `{"videoRenderer":{"videoId":"x"}}`
+	const channel = `{"channelRenderer":{"channelId":"UCone","title":{"simpleText":"One"}}}`
+	const shelf = `{"shelfRenderer":{"content":{"items":[` + video + `,` + video + `,` + video + `,` + video + `]}}}`
+
+	for name, tc := range map[string]struct {
+		page []byte
+		id   string
+		ok   bool
+	}{
+		"first":         {resultsPage(channel + "," + video), "UCone", true},
+		"after a video": {resultsPage(video + "," + channel), "UCone", true},
+		"too far down":  {resultsPage(video + "," + shelf + "," + channel), "", true},
+		"none":          {resultsPage(video), "", true},
+		"no results":    {resultsPage(""), "", false},
+		"consent":       {[]byte("<html>consent</html>"), "", false},
+		"offline":       {nil, "", false},
+	} {
+		if id, _, ok := parseTopChannel(tc.page); id != tc.id || ok != tc.ok {
+			t.Errorf("%s: got %q, %v", name, id, ok)
+		}
+	}
+}
+
+func TestASearchDoesNotAskYtDlpForAPageItAlreadyHas(t *testing.T) {
+	binDir := t.TempDir()
+	log := filepath.Join(binDir, "log")
+	fake := `#!/bin/sh
+echo "$*" >> ` + log + `
+case "$*" in
+  *'/channel/UCone/streams'*) printf '%s\n' '{"id":"streamown001","title":"Own","live_status":"is_live"}' ;;
+  *'ytsearch50:topic'*) printf '%s\n' '{"id":"first000001","title":"First"}' ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(binDir, "yt-dlp"), []byte(fake), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	old := fetchResultsPage
+	t.Cleanup(func() { fetchResultsPage = old })
+	fetchResultsPage = func(_ context.Context, address string, _ locale.Locale) ([]byte, error) {
+		if strings.Contains(address, "results?search_query=topic") && !strings.Contains(address, "sp=") {
+			return resultsPage(`{"channelRenderer":{"channelId":"UCone","title":{"simpleText":"One"}}}`), nil
+		}
+		return nil, errors.New("offline")
+	}
+
+	var mu sync.Mutex
+	rank := map[string]int{}
+	Search(context.Background(), "topic", Filters{}, nil, locale.Locale{}, func(e Event) {
+		if e.Kind == EventResult {
+			mu.Lock()
+			rank[e.Video.ID] = e.Rank
+			mu.Unlock()
+		}
+	})
+
+	if first, found := rank["streamown001"]; !found || first >= rank["first000001"] {
+		t.Errorf("the stream of the channel should come first: %v", rank)
+	}
+	calls, _ := os.ReadFile(log)
+	for _, call := range strings.Split(string(calls), "\n") {
+		if strings.HasSuffix(call, "results?search_query=topic") {
+			t.Errorf("yt-dlp read the page again: %s", call)
+		}
+	}
+}
