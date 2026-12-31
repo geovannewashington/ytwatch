@@ -31,6 +31,66 @@ const (
 	watchTimeout = 12 * time.Second
 )
 
+// YouTube refuses the watch pages of an address it takes for a bot, as that of
+// many VPNs. After botLimit refusals in a row the pages are not asked for during
+// botPause, as each one costs time before yt-dlp is asked anyway. A private
+// video is answered the same way, so the page of a public one is asked for
+// before the pause: only when that is refused too is the address blocked.
+const (
+	botLimit = 3
+	botPause = 10 * time.Minute
+
+	publicVideo = "jNQXAC9IVRw" // the first video on YouTube
+)
+
+var errSignInWanted = errors.New("youtube wants a sign-in for this watch page")
+
+// botGate remembers the refusals. It is used by several lookups at once.
+type botGate struct {
+	mu      sync.Mutex
+	refused int
+	until   time.Time
+}
+
+var watchGate botGate
+
+// closed tells whether watch pages are not asked for at the moment.
+func (g *botGate) closed(now time.Time) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	return now.Before(g.until)
+}
+
+// record notes the result of one watch page. Other errors, such as a timeout,
+// say nothing about a block. It reports whether the address looks blocked.
+func (g *botGate) record(err error) (suspect bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	switch {
+	case err == nil:
+		g.refused, g.until = 0, time.Time{}
+	case errors.Is(err, errSignInWanted):
+		if g.refused++; g.refused >= botLimit {
+			// The count starts again, so that one more refusal after the pause
+			// does not pause the pages anew.
+			g.refused = 0
+			return true
+		}
+	}
+
+	return false
+}
+
+// pause stops asking for watch pages for botPause.
+func (g *botGate) pause(now time.Time) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	g.until = now.Add(botPause)
+}
+
 // playerResponse is the part of ytInitialPlayerResponse that ytwatch uses.
 // Unknown fields are skipped by the JSON decoder.
 type playerResponse struct {
@@ -329,6 +389,10 @@ func parseWatchPage(page []byte, id string) (media.Video, error) {
 	}
 
 	details := player.VideoDetails
+	if details.VideoID == "" && player.Playability.Status == "LOGIN_REQUIRED" {
+		return media.Video{}, errSignInWanted
+	}
+
 	if details.VideoID != id || details.Title == "" {
 		return media.Video{}, errors.New("watch page without video details")
 	}
@@ -481,13 +545,28 @@ start:
 }
 
 func fetchWatchDetail(ctx context.Context, v media.Video, loc locale.Locale) (media.Video, error) {
+	if watchGate.closed(time.Now()) {
+		return media.Video{}, errSignInWanted
+	}
+
 	ctx, cancel := context.WithTimeout(ctx, watchTimeout)
 	defer cancel()
 
-	page, err := fetchResultsPage(ctx, watchURL(v.ID, loc), loc)
+	video, err := readWatchPage(ctx, v.ID, loc)
+	if watchGate.record(err) {
+		if _, err := readWatchPage(ctx, publicVideo, loc); errors.Is(err, errSignInWanted) {
+			watchGate.pause(time.Now())
+		}
+	}
+
+	return video, err
+}
+
+func readWatchPage(ctx context.Context, id string, loc locale.Locale) (media.Video, error) {
+	page, err := fetchResultsPage(ctx, watchURL(id, loc), loc)
 	if err != nil {
 		return media.Video{}, err
 	}
 
-	return parseWatchPage(page, v.ID)
+	return parseWatchPage(page, id)
 }
