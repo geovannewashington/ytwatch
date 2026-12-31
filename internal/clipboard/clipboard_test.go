@@ -35,7 +35,7 @@ func TestPickFollowsTheSession(t *testing.T) {
 		"x11 falls back to xsel":        {x, []string{"xsel"}, []string{"xsel", "--clipboard", "--input"}},
 		"x11 uses wl-copy as last case": {x, []string{"wl-copy"}, []string{"wl-copy"}},
 	} {
-		got, err := pick(tc.getenv, installed(tc.have...))
+		got, err := pick("linux", tc.getenv, installed(tc.have...))
 		if err != nil || !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%s: got %v, %v; want %v", name, got, err, tc.want)
 		}
@@ -43,7 +43,14 @@ func TestPickFollowsTheSession(t *testing.T) {
 }
 
 func TestPickWithoutAnyTool(t *testing.T) {
-	if _, err := pick(env(nil), installed()); !errors.Is(err, ErrNoTool) {
+	if _, err := pick("linux", env(nil), installed()); !errors.Is(err, ErrNoTool) {
 		t.Fatalf("err = %v, want ErrNoTool", err)
+	}
+}
+
+func TestMacOSHasItsOwnTool(t *testing.T) {
+	got, err := pick("darwin", env(map[string]string{"DISPLAY": ":0"}), installed("xclip", "pbcopy"))
+	if err != nil || !reflect.DeepEqual(got, []string{"pbcopy"}) {
+		t.Errorf("got %v, %v", got, err)
 	}
 }

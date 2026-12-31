@@ -3,6 +3,7 @@ package player
 import (
 	"errors"
 	"reflect"
+	"runtime"
 	"testing"
 )
 
@@ -70,12 +71,13 @@ func TestResolveBrowserUnknownBrowserGetsNoFlag(t *testing.T) {
 	}
 }
 
-func TestResolveBrowserFallsBackToXdgOpen(t *testing.T) {
-	b, err := resolveBrowser("", "", "", fakeLookPath("xdg-open"))
+func TestResolveBrowserFallsBackToTheSystem(t *testing.T) {
+	open := openCommand(runtime.GOOS)
+	b, err := resolveBrowser("", "", "", fakeLookPath(open))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b.path != "/usr/bin/xdg-open" || b.name != "" || len(b.args) != 0 {
+	if b.path != "/usr/bin/"+open || b.name != "" || len(b.args) != 0 {
 		t.Fatalf("got %+v", b)
 	}
 }

@@ -86,3 +86,16 @@ func TestInstallCommandPrintsNothingElseAndNothingWhenComplete(t *testing.T) {
 		t.Errorf("nothing is missing, got %q", got)
 	}
 }
+
+func TestPlanInstallForHomebrewNeedsNoSudo(t *testing.T) {
+	plan := planInstall([]string{"yt-dlp", "mpv", "ffmpeg"}, lookPathOf("brew"))
+	if plan.command != "brew install yt-dlp mpv ffmpeg" {
+		t.Errorf("command = %q", plan.command)
+	}
+
+	// Homebrew also runs on Linux, where the package manager of the system fits
+	// better.
+	if plan := planInstall([]string{"mpv"}, lookPathOf("brew", "pacman")); !strings.Contains(plan.command, "pacman") {
+		t.Errorf("command = %q", plan.command)
+	}
+}

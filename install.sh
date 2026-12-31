@@ -53,7 +53,11 @@ done
 
 # --- this machine ---------------------------------------------------------
 
-[ "$(uname -s)" = "Linux" ] || fail "ytwatch is for Linux; this system is $(uname -s)."
+case $(uname -s) in
+Linux) OS=linux ;;
+Darwin) OS=darwin ;;
+*) fail "ytwatch is for Linux and macOS; this system is $(uname -s)." ;;
+esac
 
 case $(uname -m) in
 x86_64 | amd64) ARCH=amd64 ;;
@@ -93,14 +97,15 @@ else
 	BASE="$RELEASES/latest/download"
 fi
 
-say "Downloading ytwatch for linux/$ARCH..."
+[ "$OS" = linux ] || say "macOS support is experimental. Please report what does not work."
+say "Downloading ytwatch for $OS/$ARCH..."
 
 fetch "$BASE/checksums.txt" "$TMP/checksums.txt" ||
 	fail "could not download the release list from $BASE (is there a release${VERSION:+ $VERSION}?)"
 
 # A line of checksums.txt is: <sha256>  <file name>
-LINE=$(grep "_linux_${ARCH}\.tar\.gz\$" "$TMP/checksums.txt" | head -n 1 || true)
-[ -n "$LINE" ] || fail "this release has no download for linux/$ARCH."
+LINE=$(grep "_${OS}_${ARCH}\.tar\.gz\$" "$TMP/checksums.txt" | head -n 1 || true)
+[ -n "$LINE" ] || fail "this release has no download for $OS/$ARCH."
 
 WANT=$(printf '%s\n' "$LINE" | awk '{print $1}')
 NAME=$(printf '%s\n' "$LINE" | awk '{print $2}')

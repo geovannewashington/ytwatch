@@ -38,10 +38,16 @@ func TestParseVersionAndNewer(t *testing.T) {
 
 func TestArchiveName(t *testing.T) {
 	v, _ := ParseVersion("0.2.0")
-	if name, err := ArchiveName(v, "arm64"); err != nil || name != "ytwatch_0.2.0_linux_arm64.tar.gz" {
+	if name, err := ArchiveName(v, "linux", "arm64"); err != nil || name != "ytwatch_0.2.0_linux_arm64.tar.gz" {
 		t.Errorf("name = %q, %v", name, err)
 	}
-	if _, err := ArchiveName(v, "riscv64"); err == nil {
+	if name, err := ArchiveName(v, "darwin", "arm64"); err != nil || name != "ytwatch_0.2.0_darwin_arm64.tar.gz" {
+		t.Errorf("macOS: %q, %v", name, err)
+	}
+	if _, err := ArchiveName(v, "plan9", "amd64"); err == nil {
+		t.Error("a system without releases is an error")
+	}
+	if _, err := ArchiveName(v, "linux", "riscv64"); err == nil {
 		t.Error("an unknown processor has no release")
 	}
 }

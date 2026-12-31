@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -38,7 +39,8 @@ var newWindowBrowsers = []string{
 
 // resolveBrowser picks the browser for the chat window. Order: the configured
 // command, $BROWSER, the desktop's default browser (desktop is the file name
-// from "xdg-settings get default-web-browser"), then xdg-open. A configured
+// from "xdg-settings get default-web-browser"), then xdg-open, or
+// open on macOS. A configured
 // browser that is missing is an error instead of falling back, so a typo is
 // not hidden.
 func resolveBrowser(
@@ -75,12 +77,22 @@ func resolveBrowser(
 		}
 	}
 
-	path, err := lookPath("xdg-open")
+	path, err := lookPath(openCommand(runtime.GOOS))
 	if err != nil {
 		return chatBrowser{}, fmt.Errorf("no browser found: set chat.browser in config.toml")
 	}
 
 	return chatBrowser{path: path}, nil
+}
+
+// openCommand is the program of the system that opens an address in the default
+// browser.
+func openCommand(system string) string {
+	if system == "darwin" {
+		return "open"
+	}
+
+	return "xdg-open"
 }
 
 // withoutPlaceholder drops the %s URL placeholder some $BROWSER values use.

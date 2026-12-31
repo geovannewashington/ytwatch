@@ -27,5 +27,5 @@ body:
   - type: input
     id: environment
     attributes:
-      label: Terminal and window manager
-      placeholder: foot on sway
+      label: System, terminal and window manager
+      placeholder: Arch Linux, foot on sway (or macOS 15, Ghostty)

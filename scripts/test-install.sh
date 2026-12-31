@@ -26,6 +26,22 @@ check() { # check <description> <command...>
 	fi
 }
 
+case $(uname -s) in
+Darwin) OS=darwin ;;
+*) OS=linux ;;
+esac
+
+sums() { # sums <folder>: write the checksums.txt of its archives
+	(
+		cd "$1"
+		if command -v sha256sum >/dev/null 2>&1; then
+			sha256sum ./*.tar.gz
+		else
+			shasum -a 256 ./*.tar.gz
+		fi | sed 's| \./| |' >checksums.txt
+	)
+}
+
 case $(uname -m) in
 x86_64 | amd64) ARCH=amd64 ;;
 aarch64 | arm64) ARCH=arm64 ;;
@@ -38,9 +54,9 @@ DIST=${1:-}
 if [ -z "$DIST" ]; then
 	DIST=$WORK/dist
 	mkdir -p "$DIST"
-	tar -czf "$DIST/ytwatch_0.0.0-test_linux_$ARCH.tar.gz" -C "$WORK" ytwatch
-	(cd "$DIST" && sha256sum ./*.tar.gz | sed 's| \./| |' >checksums.txt)
 	(cd "$ROOT" && go build -ldflags "-X main.version=0.0.0-test" -o "$WORK/ytwatch" ./cmd/yt)
+	tar -czf "$DIST/ytwatch_0.0.0-test_${OS}_$ARCH.tar.gz" -C "$WORK" ytwatch
+	sums "$DIST"
 fi
 
 release() { # release <folder>: lay out the files like GitHub does
@@ -127,8 +143,8 @@ case "$*" in
 esac
 STUBEOF
 chmod +x "$STUB/ytwatch"
-tar -czf "$STUB/dist/ytwatch_0.0.0-stub_linux_$ARCH.tar.gz" -C "$STUB" ytwatch
-(cd "$STUB/dist" && sha256sum ./*.tar.gz | sed 's| \./| |' >checksums.txt)
+tar -czf "$STUB/dist/ytwatch_0.0.0-stub_${OS}_$ARCH.tar.gz" -C "$STUB" ytwatch
+sums "$STUB/dist"
 mkdir -p "$WORK/stubrel/latest/download"
 cp "$STUB"/dist/* "$WORK/stubrel/latest/download/"
 
@@ -159,8 +175,8 @@ yes_adds() { # yes_adds <install command> <the command that must run>
 	mkdir -p "$WORK/pm/latest/download" "$WORK/pmbin"
 	cp "$STUB/ytwatch.new" "$WORK/pmbin/ytwatch"
 	chmod +x "$WORK/pmbin/ytwatch"
-	tar -czf "$WORK/pm/latest/download/ytwatch_0.0.0-stub_linux_$ARCH.tar.gz" -C "$WORK/pmbin" ytwatch
-	(cd "$WORK/pm/latest/download" && sha256sum ./*.tar.gz | sed 's| \./| |' >checksums.txt)
+	tar -czf "$WORK/pm/latest/download/ytwatch_0.0.0-stub_${OS}_$ARCH.tar.gz" -C "$WORK/pmbin" ytwatch
+	sums "$WORK/pm/latest/download"
 
 	# The script comes through a pipe, as with curl.
 	PATH="$FAKE:$PATH" YTWATCH_RELEASES_URL="file://$WORK/pm" YTWATCH_INSTALL_DIR="$WORK/bin8" \

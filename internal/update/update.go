@@ -129,12 +129,16 @@ func Latest(ctx context.Context) (Version, error) {
 }
 
 // ArchiveName is the name of the download for this computer.
-func ArchiveName(v Version, arch string) (string, error) {
+func ArchiveName(v Version, system, arch string) (string, error) {
 	if arch != "amd64" && arch != "arm64" {
 		return "", fmt.Errorf("no release for %s (x86-64 and ARM64 are supported)", arch)
 	}
 
-	return fmt.Sprintf("ytwatch_%s_linux_%s.tar.gz", v, arch), nil
+	if system != "linux" && system != "darwin" {
+		return "", fmt.Errorf("no release for %s (Linux and macOS are supported)", system)
+	}
+
+	return fmt.Sprintf("ytwatch_%s_%s_%s.tar.gz", v, system, arch), nil
 }
 
 func get(ctx context.Context, address string, limit int64) ([]byte, error) {
@@ -222,7 +226,7 @@ func Program(archive []byte) ([]byte, error) {
 // Download gets the release v, checks it and returns the new program. It
 // changes nothing on disk.
 func Download(ctx context.Context, v Version, arch string) ([]byte, error) {
-	name, err := ArchiveName(v, arch)
+	name, err := ArchiveName(v, runtime.GOOS, arch)
 	if err != nil {
 		return nil, err
 	}

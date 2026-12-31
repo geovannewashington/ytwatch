@@ -10,8 +10,8 @@ type installPlan struct {
 }
 
 // planInstall turns the names of the missing programs (the names diagnose
-// uses) into an installPlan. Only pacman and apt are known: they cover the
-// systems ytwatch is used on, and a wrong package name would be worse than
+// uses) into an installPlan. Only pacman, apt and Homebrew are known: they cover
+// the systems ytwatch is used on, and a wrong package name would be worse than
 // none. For other systems the plan only lists what to install.
 func planInstall(missing []string, lookPath func(string) (string, error)) installPlan {
 	if len(missing) == 0 {
@@ -29,11 +29,13 @@ func planInstall(missing []string, lookPath func(string) (string, error)) instal
 		return planPacman(missing)
 	case has("apt-get"):
 		return planApt(missing)
+	case has("brew"):
+		return installPlan{command: "brew install " + strings.Join(missing, " ")}
 	}
 
 	return installPlan{notes: []string{
 		"Install with your package manager: " + strings.Join(missing, ", "),
-		"(ytwatch knows pacman and apt; see the docs for other systems.)",
+		"(ytwatch knows pacman, apt and Homebrew; see the docs for other systems.)",
 	}}
 }
 

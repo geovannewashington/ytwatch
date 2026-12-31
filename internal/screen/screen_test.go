@@ -67,3 +67,23 @@ func TestHeightIsWhatTheBiggestScreenCanShowOfAWideVideo(t *testing.T) {
 		t.Errorf("an unknown size is 0, got %d", got)
 	}
 }
+
+func TestFromMacOSReadsTheResolutions(t *testing.T) {
+	got := fromMacOS([]byte(`Graphics/Displays:
+
+    Apple M1 Pro:
+
+      Displays:
+        Color LCD:
+          Display Type: Built-in Liquid Retina XDR Display
+          Resolution: 3456 x 2234 Retina
+          Main Display: Yes
+        DELL U2720Q:
+          Resolution: 3840 x 2160 (2160p/4K UHD 1 - Ultra High Definition)
+          UI Looks like: 1920 x 1080 @ 60.00Hz
+`))
+	want := []size{{3456, 2234}, {3840, 2160}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("screens = %v, want %v", got, want)
+	}
+}

@@ -6,10 +6,12 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 
 	"github.com/geovannewashington/ytwatch/internal/clipboard"
 	"github.com/geovannewashington/ytwatch/internal/config"
+	"github.com/geovannewashington/ytwatch/internal/notify"
 	"github.com/geovannewashington/ytwatch/internal/player"
 	"github.com/geovannewashington/ytwatch/internal/preview"
 	"github.com/geovannewashington/ytwatch/internal/wm"
@@ -130,6 +132,8 @@ func diagnose(w io.Writer, cfg config.Config, p probe) doctorResult {
 		server = "Wayland"
 	case p.getenv("DISPLAY") != "":
 		server = "X11"
+	case runtime.GOOS == "darwin":
+		server = "macOS (support is experimental)"
 	}
 	info(w, "display server", server)
 
@@ -240,10 +244,11 @@ func diagnoseOptional(w io.Writer, cfg config.Config, p probe, server, windows s
 		}
 	}
 
-	if _, err := p.lookPath("notify-send"); err == nil {
-		row(w, "ok", "notify-send", "tells you when R finds new videos")
+	notifier := notify.Tool(runtime.GOOS)
+	if _, err := p.lookPath(notifier); err == nil {
+		row(w, "ok", notifier, "tells you when R finds new videos")
 	} else {
-		row(w, "none", "notify-send", "to be told of new videos: install libnotify")
+		row(w, "none", notifier, "to be told of new videos: install libnotify")
 	}
 
 	if ueberzugpp {

@@ -165,6 +165,10 @@ const problems = [
 
         <p>The command is <code>yt</code>. <code>ytwatch</code> is a link to it, so it works too.</p>
 
+        <h3>macOS (experimental)</h3>
+        <p>The line at the top works there too. The programs ytwatch needs come from Homebrew:</p>
+        <CodeBlock label="macOS" code="brew install yt-dlp mpv ffmpeg" />
+
         <h3>You need</h3>
         <p>
           <code>yt-dlp</code>, <code>mpv</code> and <code>ffmpeg</code>. Keep <code>yt-dlp</code> up
@@ -311,7 +315,10 @@ const problems = [
 
         <details>
           <summary>Which systems are supported?</summary>
-          <p>Linux (amd64 and arm64). It ran on macOS once, but no promises.</p>
+          <p>
+            Linux (amd64 and arm64). macOS is experimental: it is built and tested automatically, but
+            little used on real Macs. Windows cannot be moved to a workspace there.
+          </p>
         </details>
       </section>
     </main>

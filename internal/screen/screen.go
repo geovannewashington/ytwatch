@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"sync"
 	"time"
 )
@@ -67,6 +68,8 @@ func Height() int {
 		screens = fromHyprland(run(ctx, "hyprctl", "monitors", "-j"))
 	case os.Getenv("DISPLAY") != "":
 		screens = fromXrandr(run(ctx, "xrandr", "--current"))
+	case runtime.GOOS == "darwin":
+		screens = fromMacOS(run(ctx, "system_profiler", "SPDisplaysDataType"))
 	}
 
 	best := 0
@@ -140,6 +143,19 @@ func fromXrandr(data []byte) []size {
 		if m := geometry.FindSubmatch(line); m != nil {
 			screens = append(screens, size{atoi(m[1]), atoi(m[2])})
 		}
+	}
+
+	return screens
+}
+
+var macResolution = regexp.MustCompile(`(?m)^\s*Resolution: (\d+) x (\d+)`)
+
+// fromMacOS reads the displays that system_profiler lists, as "Resolution: 3456
+// x 2234 Retina". These are the real pixels.
+func fromMacOS(data []byte) []size {
+	var screens []size
+	for _, m := range macResolution.FindAllSubmatch(data, -1) {
+		screens = append(screens, size{atoi(m[1]), atoi(m[2])})
 	}
 
 	return screens

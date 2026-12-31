@@ -1,11 +1,12 @@
 // Package clipboard copies text with whichever clipboard tool the session
-// has: wl-copy on Wayland, xclip or xsel on X11.
+// has: wl-copy on Wayland, xclip or xsel on X11, pbcopy on macOS.
 package clipboard
 
 import (
 	"errors"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 )
 
@@ -14,13 +15,17 @@ var ErrNoTool = errors.New("no clipboard tool found | install wl-clipboard (Wayl
 
 var (
 	wayland = [][]string{{"wl-copy"}}
+	macOS   = [][]string{{"pbcopy"}}
 	x11     = [][]string{{"xclip", "-selection", "clipboard"}, {"xsel", "--clipboard", "--input"}}
 )
 
 // candidates lists the commands to try, the ones for the current session type
 // first. Both kinds are listed because a Wayland session can run X11 programs
 // and clipboard tools often work across the two.
-func candidates(getenv func(string) string) [][]string {
+func candidates(system string, getenv func(string) string) [][]string {
+	if system == "darwin" {
+		return macOS
+	}
 	if getenv("WAYLAND_DISPLAY") != "" {
 		return append(append([][]string{}, wayland...), x11...)
 	}
@@ -29,8 +34,8 @@ func candidates(getenv func(string) string) [][]string {
 }
 
 // pick returns the first candidate whose program is installed.
-func pick(getenv func(string) string, lookPath func(string) (string, error)) ([]string, error) {
-	for _, argv := range candidates(getenv) {
+func pick(system string, getenv func(string) string, lookPath func(string) (string, error)) ([]string, error) {
+	for _, argv := range candidates(system, getenv) {
 		if _, err := lookPath(argv[0]); err == nil {
 			return argv, nil
 		}
@@ -41,7 +46,7 @@ func pick(getenv func(string) string, lookPath func(string) (string, error)) ([]
 
 // Tool names the program Copy would use, or returns ErrNoTool.
 func Tool() (string, error) {
-	argv, err := pick(os.Getenv, exec.LookPath)
+	argv, err := pick(runtime.GOOS, os.Getenv, exec.LookPath)
 	if err != nil {
 		return "", err
 	}
@@ -53,7 +58,7 @@ func Tool() (string, error) {
 // where needed (xclip serves the text until another program takes over), so
 // its output is discarded and ytwatch does not wait for it.
 func Copy(text string) error {
-	argv, err := pick(os.Getenv, exec.LookPath)
+	argv, err := pick(runtime.GOOS, os.Getenv, exec.LookPath)
 	if err != nil {
 		return err
 	}
