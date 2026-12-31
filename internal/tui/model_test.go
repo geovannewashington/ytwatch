@@ -1400,6 +1400,71 @@ func nativeModel(t *testing.T, mode preview.Mode, kitty *preview.Kitty) (*Model,
 	return m, path
 }
 
+// showThumbnail shows the selected thumbnail and waits until it is drawn.
+func showThumbnail(m *Model) {
+	m.showSelectedThumbnail()
+	for draw := m.drawNative(); draw != nil; draw = m.drawNative() {
+		m.nativeRendered(draw().(nativeRenderedMsg))
+	}
+}
+
+func TestAPassedThumbnailIsNotShownAndADrawnOneIsKept(t *testing.T) {
+	m, path := nativeModel(t, preview.ModeHalfBlocks, nil)
+	second := filepath.Join(t.TempDir(), "second.png")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(second, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.thumbnailPaths["vid00001"] = second
+
+	m.showSelectedThumbnail()
+	first := m.drawNative()
+
+	m.selected = 1 // moved on while the first one is drawn
+	m.showSelectedThumbnail()
+	if m.drawNative() != nil {
+		t.Error("only one thumbnail should be drawn at a time")
+	}
+
+	m.nativeRendered(first().(nativeRenderedMsg))
+	if m.native.shown.lines != nil {
+		t.Error("the thumbnail of another result is shown")
+	}
+	showThumbnail(m)
+	if m.native.shown.key.path != second {
+		t.Errorf("shown = %q", m.native.shown.key.path)
+	}
+
+	m.selected = 0
+	m.showSelectedThumbnail()
+	if m.native.shown.key.path != path || m.drawNative() != nil {
+		t.Error("a drawn thumbnail should come back at once")
+	}
+
+	// A live stream gets a new picture under the same file name.
+	m.showSelectedThumbnail()
+	m.setThumbnail("vid00000", path)
+	m.showSelectedThumbnail()
+	if m.native.shown.lines == nil || m.native.next == nil {
+		t.Error("the old picture should stay while the new one is drawn")
+	}
+}
+
+func TestAThumbnailThatCannotBeDrawnIsTriedOnce(t *testing.T) {
+	m, path := nativeModel(t, preview.ModeHalfBlocks, nil)
+	if err := os.WriteFile(path, []byte("not an image"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	showThumbnail(m) // would never end if it was drawn again and again
+	if m.native.shown.lines != nil {
+		t.Error("nothing could be drawn")
+	}
+}
+
 func previewWidth(m *Model) int {
 	_, width := m.paneWidths()
 	return width
@@ -1415,7 +1480,7 @@ func TestHalfBlockThumbnailFillsTheReservedRows(t *testing.T) {
 		t.Fatal("half-blocks need no program")
 	}
 
-	m.showSelectedThumbnail()
+	showThumbnail(m)
 	out := m.renderPreview(previewWidth(m), 30)
 
 	if !strings.Contains(out, "▀") || strings.Contains(out, "install ueberzugpp") {
@@ -1440,7 +1505,7 @@ func TestKittyThumbnailIsSentOnceOutsideView(t *testing.T) {
 	k := preview.NewKitty(&sent, false)
 
 	m, _ := nativeModel(t, preview.ModeKitty, k)
-	m.showSelectedThumbnail()
+	showThumbnail(m)
 	if !strings.Contains(sent.String(), "\x1b_Ga=T,U=1,f=100,t=d,i=42") {
 		t.Fatalf("the image should be sent when it is shown: %.60q", sent.String())
 	}

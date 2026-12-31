@@ -58,9 +58,23 @@ func terminalCellSize() (w, h int) {
 	return int(ws.Xpixel / ws.Col), int(ws.Ypixel / ws.Row)
 }
 
-// Render sends the image at path to the terminal if it is not there yet, and
-// returns the lines of placeholders that show it, centred in maxCols.
-func (k *Kitty) Render(path string, maxCols, maxRows int) ([]string, error) {
+// KittyImage is an image that is ready to be sent to the terminal.
+type KittyImage struct {
+	// Lines are the placeholders that show the image.
+	Lines []string
+
+	path         string
+	cols, rows   int
+	cellW, cellH int
+	data         string // the escape sequences with the pixels
+}
+
+// CellSize is the size of a terminal cell in pixels.
+func (k *Kitty) CellSize() (w, h int) { return k.cell() }
+
+// Prepare scales and encodes the image at path, centred in maxCols. This is the
+// slow part. It changes nothing in k, so it may run in another goroutine.
+func (k *Kitty) Prepare(path string, maxCols, maxRows int) (*KittyImage, error) {
 	src, err := loadImage(path)
 	if err != nil {
 		return nil, err
@@ -73,24 +87,38 @@ func (k *Kitty) Render(path string, maxCols, maxRows int) ([]string, error) {
 		return nil, fmt.Errorf("no room for a thumbnail")
 	}
 
-	if k.sent.path != path || k.sent.cols != cols || k.sent.rows != rows ||
-		k.sent.cellW != cellW || k.sent.cellH != cellH {
-		var encoded bytes.Buffer
-		if err := png.Encode(&encoded, scaleTo(src, cols*cellW, rows*cellH)); err != nil {
-			return nil, err
-		}
-		if _, err := k.w.Write([]byte(k.transmission(encoded.Bytes(), cols, rows))); err != nil {
-			return nil, err
-		}
-		k.sent.path, k.sent.cols, k.sent.rows = path, cols, rows
-		k.sent.cellW, k.sent.cellH = cellW, cellH
-		k.transmitted = true
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, scaleTo(src, cols*cellW, rows*cellH)); err != nil {
+		return nil, err
 	}
 
-	return placeholderLines(cols, rows, (maxCols-cols)/2), nil
+	return &KittyImage{
+		Lines: placeholderLines(cols, rows, (maxCols-cols)/2),
+		path:  path,
+		cols:  cols, rows: rows,
+		cellW: cellW, cellH: cellH,
+		data: k.transmission(encoded.Bytes(), cols, rows),
+	}, nil
 }
 
-// Reset makes the next Render send the image again, for a file that changed.
+// Show sends an image to the terminal if it is not there yet.
+func (k *Kitty) Show(img *KittyImage) error {
+	if k.sent.path == img.path && k.sent.cols == img.cols && k.sent.rows == img.rows &&
+		k.sent.cellW == img.cellW && k.sent.cellH == img.cellH {
+		return nil
+	}
+
+	if _, err := k.w.Write([]byte(img.data)); err != nil {
+		return err
+	}
+	k.sent.path, k.sent.cols, k.sent.rows = img.path, img.cols, img.rows
+	k.sent.cellW, k.sent.cellH = img.cellW, img.cellH
+	k.transmitted = true
+
+	return nil
+}
+
+// Reset makes the next Show send the image again, for a file that changed.
 // The old image stays in the terminal until it is replaced or deleted.
 func (k *Kitty) Reset() { k.sent.path = "" }
 

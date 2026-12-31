@@ -312,7 +312,7 @@ type Model struct {
 	output        preview.Output // how thumbnails are drawn, see SetConfig
 	kitty         *preview.Kitty // draws in ModeKitty; set by SetKitty
 	kittyDetected bool           // the terminal answered the kitty graphics query
-	native        nativeThumb    // the thumbnail lines of the native modes
+	native        nativeThumbs   // the thumbnails of the native modes
 
 	countPrefix string
 	pendingG    bool
@@ -438,7 +438,7 @@ func (m *Model) SetConfig(cfg config.Config) {
 	m.animations = animationLevel(cfg.UI.Animations)
 	m.output = preview.ResolveOutput(cfg.Preview.Output, os.Getenv, m.kittyDetected, preview.Available())
 	m.overlay.Configure(m.output.Ueberzug)
-	m.native = nativeThumb{}
+	m.native.reset()
 
 	m.videoFormat, m.audioFormat = cfg.Download.VideoFormat, cfg.Download.AudioFormat
 	if m.queuePath == "" {
@@ -1190,6 +1190,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = tea.Batch(cmd, tick)
 	}
 
+	if draw := m.drawNative(); draw != nil {
+		cmd = tea.Batch(cmd, draw)
+	}
+
 	return model, cmd
 }
 
@@ -1212,6 +1216,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case marqueeMsg:
 		m.marqueeStep++
 		m.ticking = false // Update starts the next tick if it is still needed
+		return m, nil
+	case nativeRenderedMsg:
+		m.nativeRendered(msg)
 		return m, nil
 	case windowPlacedMsg:
 		return m, m.settleThumbnail()
@@ -2760,7 +2767,7 @@ func (m *Model) backgroundContext() context.Context {
 func (m *Model) setThumbnail(id, path string) {
 	if _, had := m.thumbnailPaths[id]; had {
 		m.overlay.Invalidate()
-		m.native = nativeThumb{}
+		m.native.changed(path)
 		if m.kitty != nil {
 			m.kitty.Reset()
 		}
@@ -3133,56 +3140,9 @@ func (m *Model) Attach(send func(tea.Msg)) {
 	player.OnWindowPlaced = func() { send(windowPlacedMsg{}) }
 }
 
-// nativeThumb is the thumbnail of the native modes, as lines for renderPreview.
-// It is valid for one image at one size.
-type nativeThumb struct {
-	path        string
-	width, rows int
-	lines       []string
-}
-
-// renderNative makes the lines of the selected thumbnail. In kitty mode this
-// also sends the image to the terminal, which View must not do: Bubble Tea
-// only rewrites the lines that changed.
-func (m *Model) renderNative() {
-	v, ok := m.selectedVideo()
-	if !ok || m.width < wideWidth || m.splitAnimating() {
-		return
-	}
-
-	path := m.thumbnailPaths[v.ID]
-	_, width, rows, _ := m.previewGeometry()
-	if path == "" || rows < 3 || width < 8 {
-		return
-	}
-
-	if n := m.native; n.path == path && n.width == width && n.rows == rows {
-		return
-	}
-
-	var lines []string
-	var err error
-
-	switch {
-	case m.output.Mode == preview.ModeKitty && m.kitty != nil:
-		lines, err = m.kitty.Render(path, width, rows)
-	case m.output.Mode == preview.ModeHalfBlocks:
-		lines, err = preview.HalfBlocks(path, width, rows)
-	default:
-		err = errors.New("no renderer")
-	}
-
-	if err != nil {
-		m.native = nativeThumb{}
-		return
-	}
-
-	m.native = nativeThumb{path, width, rows, lines}
-}
-
 func (m *Model) showSelectedThumbnail() {
 	if m.output.Mode.Native() {
-		m.renderNative()
+		m.showNative()
 		return
 	}
 
@@ -4332,7 +4292,7 @@ func (m *Model) renderPreview(width, height int) string {
 	thumbRows := m.thumbRows()
 	var thumb []string
 	_, thumbWidth, _, _ := m.previewGeometry()
-	if n := m.native; ok && n.path == m.thumbnailPaths[v.ID] && n.width == thumbWidth && n.rows == thumbRows {
+	if n := m.native.shown; ok && n.key.path == m.thumbnailPaths[v.ID] && n.key.width == thumbWidth && n.key.rows == thumbRows {
 		thumb = n.lines
 	}
 

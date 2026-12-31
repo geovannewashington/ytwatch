@@ -256,3 +256,13 @@ func TestKittyDeletesTheImageAfterAReset(t *testing.T) {
 		t.Error("the image is still in the terminal, so Delete must remove it")
 	}
 }
+
+// Render prepares and shows an image in one step.
+func (k *Kitty) Render(path string, maxCols, maxRows int) ([]string, error) {
+	img, err := k.Prepare(path, maxCols, maxRows)
+	if err != nil {
+		return nil, err
+	}
+
+	return img.Lines, k.Show(img)
+}
