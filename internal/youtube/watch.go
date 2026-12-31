@@ -504,13 +504,13 @@ func fetchWatchDetails(
 ) []media.Video {
 	var (
 		mu     sync.Mutex
-		failed []media.Video
+		unread = make([]bool, len(videos))
 		wg     sync.WaitGroup
 		slots  = make(chan struct{}, watchWorkers)
 	)
 
 start:
-	for _, v := range videos {
+	for i, v := range videos {
 		select {
 		case slots <- struct{}{}:
 		case <-ctx.Done():
@@ -528,7 +528,7 @@ start:
 			defer mu.Unlock()
 
 			if err != nil {
-				failed = append(failed, v)
+				unread[i] = true
 				return
 			}
 			found(media.MergeDetails(v, details))
@@ -539,6 +539,14 @@ start:
 
 	if ctx.Err() != nil {
 		return nil
+	}
+
+	// In the order they were given, which has the video on screen first.
+	var failed []media.Video
+	for i, v := range videos {
+		if unread[i] {
+			failed = append(failed, v)
+		}
 	}
 
 	return failed

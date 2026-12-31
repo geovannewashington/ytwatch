@@ -212,7 +212,7 @@ func TestRanksOfDifferentSourcesNeverTie(t *testing.T) {
 
 // Several videos share one yt-dlp run, and each result is matched to its video
 // by id, whatever the order of the output.
-func TestFetchDetailsBatchUsesOneRunForSeveralVideos(t *testing.T) {
+func TestFetchDetailsBatchSharesVideosBetweenRuns(t *testing.T) {
 	binDir := t.TempDir()
 	log := filepath.Join(binDir, "runs.log")
 	fake := "#!/bin/sh\necho run >> " + log + "\n" +
@@ -224,7 +224,7 @@ func TestFetchDetailsBatchUsesOneRunForSeveralVideos(t *testing.T) {
 	}
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	// No watch page can be read, so yt-dlp is asked, once, about both videos.
+	// No watch page can be read, so yt-dlp is asked, in one run for each of the two.
 	oldFetch := fetchResultsPage
 	defer func() { fetchResultsPage = oldFetch }()
 	fetchResultsPage = func(context.Context, string, locale.Locale) ([]byte, error) {
@@ -246,8 +246,8 @@ func TestFetchDetailsBatchUsesOneRunForSeveralVideos(t *testing.T) {
 		t.Fatalf("details were matched to the wrong videos: %v", got)
 	}
 	data, _ := os.ReadFile(log)
-	if runs := strings.Count(string(data), "run"); runs != 1 {
-		t.Fatalf("yt-dlp ran %d times, want 1", runs)
+	if runs := strings.Count(string(data), "run"); runs != 2 {
+		t.Fatalf("yt-dlp ran %d times, want 2", runs)
 	}
 }
 

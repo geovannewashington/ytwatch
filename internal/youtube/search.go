@@ -1002,12 +1002,78 @@ func FetchDetailsBatch(
 		if len(group) == 0 {
 			continue
 		}
-		if err := fetchGroup(parent, group, loc, found); err != nil && firstErr == nil {
+		if err := fetchParallel(parent, group, loc, found); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}
 
 	return firstErr
+}
+
+// lookupRuns is how many yt-dlp processes look up videos at the same time.
+const lookupRuns = 3
+
+// lookupSlots holds the number of yt-dlp lookups of all calls together. Without
+// it they pile up while the selection moves, as each one takes long on a
+// blocked address.
+var lookupSlots = make(chan struct{}, lookupRuns)
+
+// fetchParallel splits videos between a few runs of fetchGroup, as one run
+// reads them one after another. Playlists stay in one run. found is never
+// called from two goroutines at once. It returns an error only when no run
+// could give anything.
+func fetchParallel(
+	parent context.Context,
+	group []media.Video,
+	loc locale.Locale,
+	found func(media.Video),
+) error {
+	runs := min(lookupRuns, len(group))
+	if group[0].IsPlaylist() || runs < 2 {
+		return fetchGroup(parent, group, loc, found)
+	}
+
+	// The videos are dealt in turn, so the first ones, which are on screen,
+	// are looked up first.
+	parts := make([][]media.Video, runs)
+	for i, v := range group {
+		parts[i%runs] = append(parts[i%runs], v)
+	}
+
+	var (
+		mu     sync.Mutex
+		wg     sync.WaitGroup
+		failed int
+		first  error
+	)
+	for _, part := range parts {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			err := fetchGroup(parent, part, loc, func(v media.Video) {
+				mu.Lock()
+				defer mu.Unlock()
+				found(v)
+			})
+			if err != nil {
+				mu.Lock()
+				defer mu.Unlock()
+				failed++
+				if first == nil {
+					first = err
+				}
+			}
+		}()
+	}
+	wg.Wait()
+
+	if failed < runs {
+		return nil
+	}
+
+	return first
 }
 
 // fetchGroup runs yt-dlp once for videos that are all playlists or all not.
@@ -1017,6 +1083,14 @@ func fetchGroup(
 	loc locale.Locale,
 	found func(media.Video),
 ) error {
+	// The time of the lookup starts when it has its turn.
+	select {
+	case lookupSlots <- struct{}{}:
+		defer func() { <-lookupSlots }()
+	case <-parent.Done():
+		return parent.Err()
+	}
+
 	ctx, cancel := context.WithTimeout(parent, 15*time.Second+time.Duration(len(group)-1)*9*time.Second)
 	defer cancel()
 
