@@ -15,7 +15,8 @@ A calm way to find and watch YouTube from your terminal
 
 Search, watch, read the comments and follow channels over RSS: ytwatch is its own YouTube feed reader.
 No account, no ads, no algorithm deciding that today you need 40 Shorts.
-[Read the docs](https://geovannewashington.github.io/ytwatch/).
+[Watch the demo](https://geovannewashington.github.io/ytwatch/#demo) or
+[read the docs](https://geovannewashington.github.io/ytwatch/).
 
 ## Install
 
