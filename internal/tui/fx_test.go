@@ -6,6 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/geovannewashington/ytwatch/internal/config"
 	"github.com/geovannewashington/ytwatch/internal/media"
 )
 
@@ -167,5 +168,31 @@ func TestTheLiveBadgePulsesForAWhileAndThenRests(t *testing.T) {
 	m.fxWake(marqueeMsg{})
 	if m.pulsing() {
 		t.Error("the clock itself must not keep the pulse going")
+	}
+}
+
+func TestTheEqualizerOnlyMovesWhenItIsSeen(t *testing.T) {
+	m := New("test")
+	m.SetConfig(config.Default())
+	if m.animatePlaying() != nil {
+		t.Error("nothing plays")
+	}
+
+	m.playing["video000001"] = "x"
+	if m.animatePlaying() == nil || m.animatePlaying() != nil {
+		t.Error("one tick should run, and only one")
+	}
+
+	m.Update(tea.BlurMsg{})
+	if m.Update(animationMsg{}); m.animating {
+		t.Error("it goes on without the focus")
+	}
+	if m.Update(tea.FocusMsg{}); !m.animating {
+		t.Error("it does not come back with the focus")
+	}
+
+	m.animating, m.animations = false, animOff
+	if m.animatePlaying() != nil {
+		t.Error("animations are off")
 	}
 }

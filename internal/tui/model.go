@@ -374,6 +374,7 @@ type Model struct {
 	wrapped         wrappedText
 	spinnerFrame    int
 	animating       bool
+	unfocused       bool // the terminal said that it lost the focus
 
 	marqueeID   string
 	marqueeStep int
@@ -1220,6 +1221,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case tea.BlurMsg:
+		m.unfocused = true
 		if m.hideOnBlur && m.output.Mode == preview.ModeUeberzug {
 			m.blurred = true
 			m.settleSeq++ // queued redraws must not bring the image back
@@ -1229,8 +1231,8 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.FocusMsg:
 		// A workspace switch or a floating window can leave the image
 		// misplaced; coming back to the terminal draws it again.
-		m.blurred = false
-		return m, m.settleThumbnail()
+		m.blurred, m.unfocused = false, false
+		return m, tea.Batch(m.settleThumbnail(), m.animatePlaying())
 
 	case tea.WindowSizeMsg:
 		m.width, m.height = min(msg.Width, maxWidth), msg.Height
@@ -1516,13 +1518,11 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case animationMsg:
-		if len(m.playing) == 0 {
-			m.animating = false
-			return m, nil
+		m.animating = false
+		if len(m.playing) > 0 {
+			m.spinnerFrame = (m.spinnerFrame + 1) % len(eqFrames)
 		}
-
-		m.spinnerFrame = (m.spinnerFrame + 1) % len(eqFrames)
-		return m, tickAnimation()
+		return m, m.animatePlaying()
 
 	case feedRefreshMsg:
 		m.applyFeeds(msg)
@@ -3377,10 +3377,7 @@ func (m *Model) startPlayerWith(videos []media.Video, opts player.Options) tea.C
 
 		return playerStartedMsg{process: process, ids: ids, videos: videos, opts: opts, undo: undo, start: start, err: err}
 	}}
-	if !m.animating {
-		m.animating = true
-		cmds = append(cmds, tickAnimation())
-	}
+	cmds = append(cmds, m.animatePlaying())
 
 	return tea.Batch(cmds...)
 }
@@ -3611,6 +3608,18 @@ func waitForPlayer(
 
 		return playerExitedMsg{ids: ids, videos: videos, opts: opts, err: err, ended: cmd.Ended()}
 	}
+}
+
+// animatePlaying moves the equalizer while a video plays. Each step draws the
+// screen again, so it stops while nobody looks at the terminal, and [ui]
+// animations turns it off.
+func (m *Model) animatePlaying() tea.Cmd {
+	if m.animating || m.unfocused || len(m.playing) == 0 || m.animations != animFull {
+		return nil
+	}
+	m.animating = true
+
+	return tickAnimation()
 }
 
 func tickAnimation() tea.Cmd {
