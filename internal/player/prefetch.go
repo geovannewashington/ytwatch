@@ -45,7 +45,7 @@ case $id in
 *)
 	f=$YTWATCH_STREAMS/$id-$YTWATCH_STREAMS_KEY.json
 	n=0
-	while [ $n -lt 100 ] && [ -n "$(find "$f.part" -mmin -1 2>/dev/null)" ]; do sleep 0.1; n=$((n+1)); done
+	while [ $n -lt 300 ] && [ -n "$(find "$f.part" -mmin -1 2>/dev/null)" ]; do sleep 0.1; n=$((n+1)); done
 	if [ -n "$(find "$f" -mmin -20 2>/dev/null)" ]; then exec cat "$f"; fi
 	;;
 esac
