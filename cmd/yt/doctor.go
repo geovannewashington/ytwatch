@@ -19,6 +19,7 @@ import (
 
 // probe is what the doctor asks of the system. Tests replace it.
 type probe struct {
+	system   string // the operating system, as Go names it
 	getenv   func(string) string
 	lookPath func(string) (string, error)
 	// version returns the first line of "<program> <flag>", or "".
@@ -49,6 +50,7 @@ func tmuxOption(name string) func() string {
 
 func systemProbe(cfg config.Config) probe {
 	return probe{
+		system:   runtime.GOOS,
 		getenv:   os.Getenv,
 		lookPath: exec.LookPath,
 		version: func(program, flag string) string {
@@ -132,7 +134,7 @@ func diagnose(w io.Writer, cfg config.Config, p probe) doctorResult {
 		server = "Wayland"
 	case p.getenv("DISPLAY") != "":
 		server = "X11"
-	case runtime.GOOS == "darwin":
+	case p.system == "darwin":
 		server = "macOS (support is experimental)"
 	}
 	info(w, "display server", server)
@@ -244,7 +246,7 @@ func diagnoseOptional(w io.Writer, cfg config.Config, p probe, server, windows s
 		}
 	}
 
-	notifier := notify.Tool(runtime.GOOS)
+	notifier := notify.Tool(p.system)
 	if _, err := p.lookPath(notifier); err == nil {
 		row(w, "ok", notifier, "tells you when R finds new videos")
 	} else {

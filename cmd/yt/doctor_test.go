@@ -11,6 +11,7 @@ import (
 
 func fakeProbe(env map[string]string, installed ...string) probe {
 	return probe{
+		system: "linux",
 		getenv: func(name string) string { return env[name] },
 		lookPath: func(name string) (string, error) {
 			for _, n := range installed {
@@ -103,6 +104,19 @@ func TestDoctorDoesNotRequireTheOptionalPrograms(t *testing.T) {
 	for _, name := range []string{"browser", "clipboard", "wmctrl", "notify-send", "ueberzugpp"} {
 		if !strings.Contains(text, "none     "+name) {
 			t.Errorf("%s should be listed as not there:\n%s", name, text)
+		}
+	}
+}
+
+func TestDoctorKnowsMacOS(t *testing.T) {
+	p := fakeProbe(nil, "yt-dlp", "mpv", "ffmpeg", "osascript")
+	p.system = "darwin"
+
+	var out bytes.Buffer
+	runDoctor(&out, config.Default(), p)
+	for _, want := range []string{"macOS (support is experimental)", "ok       osascript"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("report is missing %q:\n%s", want, out.String())
 		}
 	}
 }

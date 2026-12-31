@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -108,7 +109,7 @@ func TestProgramTakesOnlyYtwatch(t *testing.T) {
 func release(t *testing.T, program string, sum func(archive []byte) string) {
 	t.Helper()
 
-	name := "ytwatch_0.2.0_linux_amd64.tar.gz"
+	name := "ytwatch_0.2.0_" + runtime.GOOS + "_amd64.tar.gz"
 	data := archive(t, map[string]string{"ytwatch": program, "LICENSE": "x"})
 
 	mux := http.NewServeMux()
