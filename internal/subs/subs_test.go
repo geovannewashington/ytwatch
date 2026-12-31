@@ -226,3 +226,43 @@ func TestHiddenShortsAreNotListedNorNew(t *testing.T) {
 		t.Fatalf("SeenAt = %d, a hidden Short counts as seen", s.SeenAt)
 	}
 }
+
+func TestAnOldWindowKeepsTheFeedThatAnotherOneRefreshed(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "subs.json")
+	id := "UC" + strings.Repeat("a", 22)
+	old := Sub{ID: id, Name: "A", Checked: 100, ETag: "old", Entries: []Entry{{ID: "video001", Published: 10}}}
+	fresh := old
+	fresh.Checked, fresh.ETag, fresh.Handle = 200, "new", "@a"
+	fresh.Entries = []Entry{{ID: "video002", Published: 20}, {ID: "video001", Published: 10}}
+	if err := Save(path, []Sub{fresh}); err != nil {
+		t.Fatal(err)
+	}
+
+	seen := old
+	seen.MarkSeen()
+	got, err := Sync(path, []Sub{old}, []Sub{seen})
+	if err != nil || len(got) != 1 {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	if s := got[0]; s.ETag != "new" || s.Handle != "@a" || s.SeenAt != 10 || s.NewCount() != 1 {
+		t.Errorf("the refresh of the other window was lost: %+v", s)
+	}
+}
+
+func TestABrokenFileIsRepairedAndAnUnreadableOneIsLeftAlone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "subs.json")
+	first := Sub{ID: "UC" + strings.Repeat("a", 22), Name: "A"}
+	second := Sub{ID: "UC" + strings.Repeat("b", 22), Name: "B"}
+	if err := os.WriteFile(path, []byte("[{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := Sync(path, []Sub{first}, []Sub{second, first})
+	if err != nil || len(got) != 2 || len(Load(path)) != 2 {
+		t.Errorf("the list was lost: %+v, %v", got, err)
+	}
+
+	if _, err := Sync(t.TempDir(), []Sub{first}, []Sub{second, first}); err == nil {
+		t.Error("a file that cannot be read was replaced")
+	}
+}

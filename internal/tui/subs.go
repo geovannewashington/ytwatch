@@ -63,6 +63,7 @@ func (m *Model) notifyNew(added, channels int) {
 func (m *Model) SetSubs(path string) {
 	m.followsPath = path
 	m.follows = subs.Load(path)
+	m.followsSaved = slices.Clone(m.follows)
 }
 
 // newVideos counts the videos that are new, and the channels that have them.
@@ -91,12 +92,15 @@ func (m *Model) viewingSubs() bool {
 	return len(m.items) > 0 && m.items[0].FeedCard
 }
 
-// saveSubs writes the channels to the file.
+// saveSubs writes the changes of the channels to the file, and takes over what
+// another window changed there.
 func (m *Model) saveSubs() bool {
-	if err := subs.Save(m.followsPath, m.follows); err != nil {
+	merged, err := subs.Sync(m.followsPath, m.followsSaved, m.follows)
+	if err != nil {
 		m.status = "Could not save the subscriptions" + noteMark + clean(err.Error())
 		return false
 	}
+	m.follows, m.followsSaved = merged, slices.Clone(merged)
 
 	return true
 }

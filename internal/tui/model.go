@@ -219,6 +219,7 @@ type Model struct {
 	progress     map[string]time.Duration // the position of each video that was left, by video id
 	metaPath     string                   // the file of what is known of the videos played, see resume.Entry
 	meta         map[string]resume.Entry  // the history: what is known of each video played, by video id
+	metaSaved    map[string]resume.Entry  // the history as this window last read or wrote it
 	animations   int                      // animOff, animMinimal or animFull, see fx.go
 	fx           fxState
 	clock        func() time.Time // replaces time.Now in tests
@@ -304,14 +305,16 @@ type Model struct {
 	countPrefix string
 	pendingG    bool
 
-	followsPath string       // the file of the subscriptions, empty when there is none
-	follows     []subs.Sub   // the channels that are followed
-	feeds       subs.Fetcher // fetches the feeds
-	refreshing  int          // how many refreshes of feeds are running
+	followsPath  string       // the file of the subscriptions, empty when there is none
+	follows      []subs.Sub   // the channels that are followed
+	followsSaved []subs.Sub   // the channels as this window last read or wrote them
+	feeds        subs.Fetcher // fetches the feeds
+	refreshing   int          // how many refreshes of feeds are running
 
-	laterPath string                         // the file of Watch later, empty when there is none
-	later     []later.Entry                  // the saved videos, the newest first
-	notifier  func(title, body string) error // shows a desktop notification, nil for none
+	laterPath  string                         // the file of Watch later, empty when there is none
+	later      []later.Entry                  // the saved videos, the newest first
+	laterSaved []later.Entry                  // the list as this window last read or wrote it
+	notifier   func(title, body string) error // shows a desktop notification, nil for none
 
 	metadataDone   bool
 	thumbnailPaths map[string]string

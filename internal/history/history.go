@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/geovannewashington/ytwatch/internal/statefile"
 )
 
 // Entry is one past search.
@@ -51,12 +53,25 @@ func Load(path string, maxAge time.Duration, maxEntries int, now time.Time) *Sto
 		return s
 	}
 
-	file, err := os.Open(path)
+	defer statefile.Lock(path)()
+	if s.read(now) {
+		s.save()
+	}
+
+	return s
+}
+
+// read takes the searches from the file, which other windows write too. It
+// reports whether the file has lines to drop. Without a file that can be read,
+// the searches stay as they are.
+func (s *Store) read(now time.Time) (surplus bool) {
+	file, err := os.Open(s.path)
 	if err != nil {
-		return s
+		return false
 	}
 	defer file.Close()
 
+	s.entries = nil
 	total := 0
 	scanner := bufio.NewScanner(file)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1<<20)
@@ -74,7 +89,7 @@ func Load(path string, maxAge time.Duration, maxEntries int, now time.Time) *Sto
 		}
 
 		when := time.Unix(unix, 0)
-		if now.Sub(when) > maxAge || when.After(now.Add(24*time.Hour)) {
+		if now.Sub(when) > s.maxAge || when.After(now.Add(24*time.Hour)) {
 			continue
 		}
 
@@ -86,11 +101,7 @@ func Load(path string, maxAge time.Duration, maxEntries int, now time.Time) *Sto
 
 	// If reading stopped early, do not write back a shortened list: that would
 	// delete the lines that were not read.
-	if scanner.Err() == nil && len(s.entries) != total {
-		s.save()
-	}
-
-	return s
+	return scanner.Err() == nil && len(s.entries) != total
 }
 
 // Add records query as the newest search. An earlier copy of the same query
@@ -100,6 +111,9 @@ func (s *Store) Add(query string, now time.Time) {
 	if query == "" || s.path == "" {
 		return
 	}
+
+	defer statefile.Lock(s.path)()
+	s.read(now)
 	s.entries = append(s.entries, Entry{Query: query, When: now})
 	s.entries = dedupe(s.entries)
 	s.trim()

@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+
+	"github.com/geovannewashington/ytwatch/internal/statefile"
 )
 
 // Entry is a download that has not finished. The queue file keeps it, so the
@@ -52,12 +54,16 @@ func LoadQueue(path string) []Entry {
 // Enqueue adds e, replacing an entry for the same video. It does nothing when
 // path is empty.
 func Enqueue(path string, e Entry) error {
+	defer statefile.Lock(path)()
+
 	entries := slices.DeleteFunc(LoadQueue(path), func(o Entry) bool { return o.ID == e.ID })
 	return saveQueue(path, append(entries, e))
 }
 
 // Dequeue removes the entry of the video with id.
 func Dequeue(path, id string) error {
+	defer statefile.Lock(path)()
+
 	entries := LoadQueue(path)
 	kept := slices.DeleteFunc(slices.Clone(entries), func(o Entry) bool { return o.ID == id })
 	if len(kept) == len(entries) {

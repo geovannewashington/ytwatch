@@ -2,13 +2,16 @@ package resume
 
 import (
 	"encoding/json"
-	"io"
+	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"time"
 	"unicode/utf8"
+
+	"github.com/geovannewashington/ytwatch/internal/statefile"
 )
 
 // mpv keeps only the address and the position of a video it left. For the
@@ -56,20 +59,18 @@ func MetaPath(dir string) string {
 // broken has none, and an entry with an id that is not a video id is skipped:
 // the file is data from disk, and ids end up in addresses.
 func LoadMeta(path string) map[string]Entry {
-	entries := map[string]Entry{}
-	if path == "" {
-		return entries
-	}
+	entries, _ := readMeta(path)
 
-	file, err := os.Open(path)
-	if err != nil {
-		return entries
-	}
-	defer file.Close()
+	return entries
+}
+
+// readMeta is LoadMeta that tells why there are no entries.
+func readMeta(path string) (map[string]Entry, error) {
+	entries := map[string]Entry{}
 
 	var list []Entry
-	if err := json.NewDecoder(io.LimitReader(file, maxMetaSize)).Decode(&list); err != nil {
-		return entries
+	if err := statefile.Read(path, maxMetaSize, &list); err != nil {
+		return entries, err
 	}
 
 	for i, entry := range list {
@@ -92,7 +93,7 @@ func LoadMeta(path string) map[string]Entry {
 		entries[entry.ID] = entry
 	}
 
-	return entries
+	return entries, nil
 }
 
 // uploadDay is a day as yt-dlp gives it, for example 20260131.
@@ -105,6 +106,39 @@ func clip(text string) string {
 	}
 
 	return string([]rune(text)[:maxTextLen])
+}
+
+// SyncMeta saves the changes between base and entries, and returns the entries
+// with what other windows changed in the file. base is what was last loaded or
+// synced. Of an entry that both changed, the one that was played last is kept.
+func SyncMeta(path string, base, entries map[string]Entry) (map[string]Entry, error) {
+	defer statefile.Lock(path)()
+
+	merged, err := readMeta(path)
+	if errors.Is(err, statefile.ErrBroken) {
+		merged = maps.Clone(entries) // repairs the file
+	} else if err != nil {
+		return nil, err
+	}
+	if merged == nil {
+		merged = map[string]Entry{}
+	}
+
+	for id := range base {
+		if _, kept := entries[id]; !kept {
+			delete(merged, id)
+		}
+	}
+	for id, entry := range entries {
+		if old, known := base[id]; known && old == entry {
+			continue // not changed here: the file knows better
+		}
+		if merged[id].Played <= entry.Played {
+			merged[id] = entry
+		}
+	}
+
+	return merged, SaveMeta(path, merged)
 }
 
 // SaveMeta writes the entries to path, for the user only. It writes a new file

@@ -9,13 +9,16 @@ package subs
 
 import (
 	"encoding/json"
-	"io"
+	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/geovannewashington/ytwatch/internal/statefile"
 )
 
 const (
@@ -196,19 +199,16 @@ func Path() string {
 // The file is data from disk: what is not safe is skipped or cut, because the
 // IDs end up in addresses and the texts on the screen.
 func Load(path string) []Sub {
-	if path == "" {
-		return nil
-	}
+	list, _ := read(path)
 
-	file, err := os.Open(path)
-	if err != nil {
-		return nil
-	}
-	defer file.Close()
+	return list
+}
 
+// read is Load that tells why there is no list.
+func read(path string) ([]Sub, error) {
 	var list []Sub
-	if err := json.NewDecoder(io.LimitReader(file, maxFileSize)).Decode(&list); err != nil {
-		return nil
+	if err := statefile.Read(path, maxFileSize, &list); err != nil {
+		return nil, err
 	}
 
 	var subs []Sub
@@ -244,7 +244,7 @@ func Load(path string) []Sub {
 		subs = append(subs, s)
 	}
 
-	return subs
+	return subs, nil
 }
 
 // CleanAvatar returns the address of a logo when it is a plain https address of
@@ -268,6 +268,69 @@ func clip(text string, max int) string {
 	}
 
 	return string([]rune(text)[:max])
+}
+
+// ErrFull means that the channels of all windows together are too many.
+var ErrFull = errors.New("another window filled the list")
+
+var merger = statefile.List[Sub]{
+	ID:      func(s Sub) string { return s.ID },
+	Equal:   func(a, b Sub) bool { return reflect.DeepEqual(a, b) },
+	Combine: combine,
+}
+
+// combine takes each part of a channel from the window that knows it best: the
+// feed from the one that read it last, and the page and the Shorts from the one
+// that changed them.
+func combine(base, mine, disk Sub) Sub {
+	out := disk
+	if mine.Checked >= disk.Checked {
+		out.Name, out.Checked = mine.Name, mine.Checked
+		out.ETag, out.LastModified, out.Entries = mine.ETag, mine.LastModified, mine.Entries
+	}
+	if !samePage(base, mine) {
+		out.Handle, out.Subscribers = mine.Handle, mine.Subscribers
+		out.Verified, out.Artist = mine.Verified, mine.Artist
+		out.Avatar, out.Description = mine.Avatar, mine.Description
+	}
+	if mine.HideShorts != base.HideShorts {
+		out.HideShorts = mine.HideShorts
+	}
+	out.PageAt = max(mine.PageAt, disk.PageAt)
+	out.SeenAt = max(mine.SeenAt, disk.SeenAt)
+
+	return out
+}
+
+// samePage tells whether the page of a channel said the same in a and b.
+func samePage(a, b Sub) bool {
+	return a.Handle == b.Handle && a.Subscribers == b.Subscribers &&
+		a.Verified == b.Verified && a.Artist == b.Artist &&
+		a.Avatar == b.Avatar && a.Description == b.Description
+}
+
+// Sync saves the changes between base and list, and returns the list with what
+// other windows changed in the file. base is the list as it was last loaded or
+// synced.
+//
+// The list in memory repairs a file that is broken. A file that cannot be read
+// is left alone, and gives an error.
+func Sync(path string, base, list []Sub) ([]Sub, error) {
+	defer statefile.Lock(path)()
+
+	saved, err := read(path)
+	if errors.Is(err, statefile.ErrBroken) {
+		saved = base
+	} else if err != nil {
+		return nil, err
+	}
+
+	merged := merger.Merge(base, list, saved)
+	if len(merged) > Limit {
+		return nil, ErrFull // Load would drop the last ones without a word
+	}
+
+	return merged, Save(path, merged)
 }
 
 // Save writes the list to path, for the user only. It writes a new file and

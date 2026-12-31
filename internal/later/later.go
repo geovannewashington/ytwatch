@@ -5,11 +5,13 @@ package later
 
 import (
 	"encoding/json"
-	"io"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
 	"unicode/utf8"
+
+	"github.com/geovannewashington/ytwatch/internal/statefile"
 )
 
 const (
@@ -62,19 +64,16 @@ func Path() string {
 // more than MaxLimit videos keeps the newest. The limit of the user is not
 // applied here: a smaller max_videos must not delete what is saved.
 func Load(path string) []Entry {
-	if path == "" {
-		return nil
-	}
+	list, _ := read(path)
 
-	file, err := os.Open(path)
-	if err != nil {
-		return nil
-	}
-	defer file.Close()
+	return list
+}
 
+// read is Load that tells why there is no list.
+func read(path string) ([]Entry, error) {
 	var list []Entry
-	if err := json.NewDecoder(io.LimitReader(file, maxFileSize)).Decode(&list); err != nil {
-		return nil
+	if err := statefile.Read(path, maxFileSize, &list); err != nil {
+		return nil, err
 	}
 
 	var entries []Entry
@@ -96,7 +95,7 @@ func Load(path string) []Entry {
 		entries = entries[:MaxLimit]
 	}
 
-	return entries
+	return entries, nil
 }
 
 // clip cuts text to maxTextLen characters.
@@ -142,6 +141,32 @@ func Remove(entries []Entry, id string) []Entry {
 	}
 
 	return out
+}
+
+var merger = statefile.List[Entry]{
+	ID:    func(e Entry) string { return e.ID },
+	Equal: func(a, b Entry) bool { return a == b },
+}
+
+// Sync saves the changes between base and entries, and returns the list with
+// what other windows changed in the file. base is the list as it was last
+// loaded or synced.
+//
+// The list in memory repairs a file that is broken. A file that cannot be read
+// is left alone, and gives an error.
+func Sync(path string, base, entries []Entry) ([]Entry, error) {
+	defer statefile.Lock(path)()
+
+	saved, err := read(path)
+	if errors.Is(err, statefile.ErrBroken) {
+		saved = base
+	} else if err != nil {
+		return nil, err
+	}
+
+	merged := merger.Merge(base, entries, saved)
+
+	return merged, Save(path, merged)
 }
 
 // Save writes the list to path, for the user only. It writes a new file and

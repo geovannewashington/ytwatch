@@ -331,3 +331,23 @@ func TestASavedVideoWithoutALengthLeavesOnceItIsKnown(t *testing.T) {
 		t.Fatalf("saved = %v", saved)
 	}
 }
+
+func TestTwoWindowsKeepTheVideosOfEachOther(t *testing.T) {
+	first := laterModel(t, 2)
+	second := laterModel(t, 2)
+	second.SetLater(first.laterPath)
+
+	typeKey(first, "w")
+	second.selected = 1
+	typeKey(second, "w")
+
+	if got := later.Load(first.laterPath); len(got) != 2 {
+		t.Fatalf("saved = %v", got)
+	}
+
+	// A video that one window removed does not come back from the other.
+	typeKey(first, "w")
+	if got := later.Load(first.laterPath); len(got) != 1 || got[0].ID != "video000001" {
+		t.Fatalf("saved = %v", got)
+	}
+}

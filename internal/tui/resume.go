@@ -2,6 +2,7 @@ package tui
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -26,9 +27,20 @@ func (m *Model) SetResume(dir string) {
 	// What is known of the videos that were played: the history.
 	m.metaPath = resume.MetaPath(dir)
 	m.meta = resume.LoadMeta(m.metaPath)
+	m.metaSaved = maps.Clone(m.meta)
 	if m.pruneMeta(time.Now()) {
-		_ = resume.SaveMeta(m.metaPath, m.meta)
+		m.saveMeta()
 	}
+}
+
+// saveMeta writes the changes of the history to the file, and takes over what
+// another window played. Errors are ignored: the history is a convenience.
+func (m *Model) saveMeta() {
+	merged, err := resume.SyncMeta(m.metaPath, m.metaSaved, m.meta)
+	if err != nil {
+		return
+	}
+	m.meta, m.metaSaved = merged, maps.Clone(merged)
 }
 
 // pruneMeta drops the history that is older than [history] max_age_days, and the
@@ -263,7 +275,7 @@ func (m *Model) recordMeta(videos []media.Video, stamp int64) {
 	}
 
 	if changed {
-		_ = resume.SaveMeta(m.metaPath, m.meta)
+		m.saveMeta()
 	}
 }
 

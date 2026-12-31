@@ -28,6 +28,19 @@ const laterMark = "★ "
 func (m *Model) SetLater(path string) {
 	m.laterPath = path
 	m.later = later.Load(path)
+	m.laterSaved = slices.Clone(m.later)
+}
+
+// saveLater writes the changes of the list to the file, and takes over what
+// another window changed there.
+func (m *Model) saveLater() error {
+	merged, err := later.Sync(m.laterPath, m.laterSaved, m.later)
+	if err != nil {
+		return err
+	}
+	m.later, m.laterSaved = merged, slices.Clone(merged)
+
+	return nil
 }
 
 // dropWatchedLater takes the saved videos that were played to their end out of
@@ -65,7 +78,7 @@ func (m *Model) dropWatchedLater(videos []media.Video, ended bool) {
 	if removed == 0 {
 		return
 	}
-	if err := later.Save(m.laterPath, m.later); err != nil {
+	if err := m.saveLater(); err != nil {
 		m.status = "Could not save the list" + noteMark + clean(err.Error())
 		return
 	}
@@ -97,7 +110,7 @@ func (m *Model) fillLater(v media.Video) {
 		}
 
 		m.later[i].Duration = v.Duration
-		if err := later.Save(m.laterPath, m.later); err != nil {
+		if err := m.saveLater(); err != nil {
 			m.status = "Could not save the list" + noteMark + clean(err.Error())
 			return
 		}
@@ -163,7 +176,7 @@ func (m *Model) toggleLater() {
 		}
 	}
 
-	if err := later.Save(m.laterPath, m.later); err != nil {
+	if err := m.saveLater(); err != nil {
 		m.status = "Could not save the list" + noteMark + clean(err.Error())
 		return
 	}
@@ -192,12 +205,13 @@ func (m *Model) askClearLater() {
 // clearLater removes every saved video and leaves the list, which has nothing
 // left to show.
 func (m *Model) clearLater() tea.Cmd {
-	if err := later.Save(m.laterPath, nil); err != nil {
+	before := m.later
+	m.later = nil
+	if err := m.saveLater(); err != nil {
+		m.later = before
 		m.status = "Could not save the list" + noteMark + clean(err.Error())
 		return nil
 	}
-
-	m.later = nil
 
 	// gl can be pressed again inside the list, so it may be further down too.
 	m.parents = slices.DeleteFunc(m.parents, func(r resultsState) bool { return r.laterList })
