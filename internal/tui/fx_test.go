@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -194,5 +195,31 @@ func TestTheEqualizerOnlyMovesWhenItIsSeen(t *testing.T) {
 	m.animating, m.animations = false, animOff
 	if m.animatePlaying() != nil {
 		t.Error("animations are off")
+	}
+}
+
+func TestTheQuitQuestionIsSeenOnEveryScreen(t *testing.T) {
+	for name, open := range map[string]func(*Model){
+		"help":      func(m *Model) { m.showHelp = true },
+		"filters":   func(m *Model) { m.showFilters = true },
+		"quality":   func(m *Model) { m.showQuality = true },
+		"formats":   func(m *Model) { m.showFormats = true },
+		"downloads": func(m *Model) { m.showDownloads = true },
+		"too small": func(m *Model) { m.width, m.height = 10, 3 },
+		"results":   func(*Model) {},
+	} {
+		m := New("test")
+		m.SetConfig(config.Default())
+		m.width, m.height = 120, 40
+		open(m)
+
+		m.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+		view := m.View()
+		if !strings.Contains(view, "Quit? y/n") {
+			t.Errorf("%s: the next key answers a question that is not shown", name)
+		}
+		if lines := strings.Count(view, "\n") + 1; lines > m.height {
+			t.Errorf("%s: %d lines on a screen of %d", name, lines, m.height)
+		}
 	}
 }

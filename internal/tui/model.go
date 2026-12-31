@@ -3602,6 +3602,10 @@ func (m *Model) layout() string {
 	}
 
 	if m.width < minWidth || m.height < minHeight {
+		if question := m.question(); question != "" {
+			return question
+		}
+
 		return fmt.Sprintf(
 			"ytwatch needs a terminal at least %dx%d\nResize the terminal or press q to quit.",
 			minWidth,
@@ -3610,26 +3614,54 @@ func (m *Model) layout() string {
 	}
 
 	if m.showHelp {
-		return m.renderHelp()
+		return m.withQuestion(m.renderHelp())
 	}
 
 	if m.showFilters {
-		return m.renderFilters()
+		return m.withQuestion(m.renderFilters())
 	}
 
 	if m.showQuality {
-		return m.renderQuality()
+		return m.withQuestion(m.renderQuality())
 	}
 
 	if m.showFormats {
-		return m.renderFormats()
+		return m.withQuestion(m.renderFormats())
 	}
 
 	if m.showDownloads {
-		return m.renderDownloads()
+		return m.withQuestion(m.renderDownloads())
 	}
 
 	return lipgloss.JoinVertical(lipgloss.Left, m.renderHeader(), m.renderBody(), m.renderFooter())
+}
+
+// question is what waits for y or n, or "".
+func (m *Model) question() string {
+	switch {
+	case m.confirm != nil:
+		return m.confirm.prompt + " y/n"
+	case m.confirmQuit:
+		return "Quit? y/n"
+	}
+
+	return ""
+}
+
+// withQuestion puts the question on the last line of a screen without a footer.
+// The next key answers it, so it must be seen there too.
+func (m *Model) withQuestion(screen string) string {
+	question := m.question()
+	if question == "" {
+		return screen
+	}
+
+	lines := strings.Split(screen, "\n")
+	if len(lines) >= m.height {
+		lines = lines[:m.height-1]
+	}
+
+	return strings.Join(append(lines, shortBadgeStyle.Render(truncate(question, m.width))), "\n")
 }
 
 // keyHints is the line of keys under the search line. Every list has the same
@@ -4445,14 +4477,9 @@ func (m *Model) renderFooter() string {
 		prefix = ""
 	}
 
-	if m.confirmQuit {
-		status = "Quit? y/n"
+	if question := m.question(); question != "" {
+		status = question
 		style = shortBadgeStyle // yellow in every theme
-		prefix = ""
-	}
-	if m.confirm != nil {
-		status = m.confirm.prompt + " y/n"
-		style = shortBadgeStyle
 		prefix = ""
 	}
 
