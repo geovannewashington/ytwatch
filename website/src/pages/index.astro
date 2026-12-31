@@ -19,12 +19,15 @@ import commentsShot from "../../../docs/assets/ytwatch-comments.png";
 import downloadsShot from "../../../docs/assets/ytwatch-downloads.png";
 import themeShot from "../../../docs/assets/ytwatch-gruvbox.png";
 
-const favicon = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/favicon.svg`;
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const favicon = `${base}/favicon.svg`;
+const demo = `${base}/demo.mp4`;
 const repository = "https://github.com/geovannewashington/ytwatch";
 const installScript = `curl -fsSL ${repository}/releases/latest/download/install.sh | sh`;
 
 // The top menu. Each id is the id of a section below.
 const sections = [
+  { id: "demo", name: "Demo" },
   { id: "install", name: "Install" },
   { id: "start", name: "Start" },
   { id: "keys", name: "Keys" },
@@ -155,6 +158,16 @@ const problems = [
     <main class="wrap">
       <Screenshot src={mainShot} alt="Search results with the preview of the selected video" caption="Search, pick, watch. That is the whole show." loading="eager" />
 
+      <section id="demo">
+        <h2>Demo</h2>
+        <p>Five minutes, with sound: search, watch, comments, chat and music.</p>
+
+        <figure class="screen-shot">
+          <video src={demo} controls preload="metadata" playsinline></video>
+          <figcaption>A tour of ytwatch.</figcaption>
+        </figure>
+      </section>
+
       <section id="install">
         <h2>Install</h2>
         <p>The line at the top is the easy way. Or pick yours:</p>
@@ -257,7 +270,7 @@ const problems = [
           off: use the <kbd>CC</kbd> button. <kbd>w</kbd> saves a video for later. It leaves the
           list when you finish it.
         </p>
-        <Screenshot src={playerShot} alt="A video playing, with the subtitle menu open" caption="Controls like the ones you know." />
+        <Screenshot src={playerShot} alt="A video playing, with a preview picture above the seek bar" caption="Controls like the ones you know." />
 
         <h3>Comments and live chat</h3>
         <p>
@@ -265,7 +278,7 @@ const problems = [
           who answers whom, and the GIF of the selected comment moves. Live and past streams open their chat
           in your browser, in sync with the video.
         </p>
-        <Screenshot src={commentsShot} alt="The comments of a video beside its preview" caption="Comments, without the rest of the website." />
+        <Screenshot src={commentsShot} alt="The comments of a video, with a GIF and its replies, beside the preview" caption="Comments, without the rest of the website." />
 
         <h3>Downloads</h3>
         <p><kbd>d</kbd> downloads. <kbd>D</kbd> opens the panel to pause and resume.</p>

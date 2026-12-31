@@ -366,6 +366,12 @@ dd {
 
 /* ---------- screenshots, folded help, footer ---------- */
 
+.screen-shot video {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
 .screen-shot {
   margin: 2.5rem 0;
   padding: 0;
