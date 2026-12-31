@@ -325,9 +325,7 @@ func (m *Model) mouseInComments(msg tea.MouseMsg, wheel int) tea.Cmd {
 
 	m.focus = resultsPane
 
-	// The comments start under the title, the count and a blank line.
-	const above = 3
-	line := msg.Y - (headerLines + paneBorder) - above
+	line := msg.Y - (headerLines + paneBorder) - commentsHeadLines
 	if line < 0 || line >= len(c.lineRows) {
 		return nil
 	}

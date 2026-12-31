@@ -2,6 +2,7 @@ package youtube
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -42,6 +43,7 @@ func fakeCommentsYtDlp(t *testing.T) string {
 	t.Helper()
 	binDir := t.TempDir()
 	log := filepath.Join(binDir, "args.log")
+	fakeWebComments(t, func(map[string]any) (string, error) { return "", errors.New("refused") })
 	fake := `#!/bin/sh
 echo "$*" >> ` + log + `
 printf '%s\n' '{"comments":[
@@ -52,6 +54,11 @@ printf '%s\n' '{"comments":[
  {"id":"c1.4","author":"@e","text":"r4","parent":"c1"},
  {"id":"c1.5","author":"@f","text":"r5","parent":"c1"},
  {"id":"c1.6","author":"@g","text":"r6","parent":"c1"},
+ {"id":"c1.7","author":"@g","text":"r7","parent":"c1"},
+ {"id":"c1.8","author":"@g","text":"r8","parent":"c1"},
+ {"id":"c1.9","author":"@g","text":"r9","parent":"c1"},
+ {"id":"c1.10","author":"@g","text":"r10","parent":"c1"},
+ {"id":"c1.11","author":"@g","text":"r11","parent":"c1"},
  {"id":"c2","author":"@h","text":"second","parent":"root"}]}'
 `
 	if err := os.WriteFile(filepath.Join(binDir, "yt-dlp"), []byte(fake), 0o700); err != nil {
@@ -85,7 +92,7 @@ func TestFetchCommentsAsksForTopCommentsWithoutRepliesAndRefusesABadID(t *testin
 func TestFetchRepliesGroupsThemByCommentAndKeepsSomeOfEach(t *testing.T) {
 	log := fakeCommentsYtDlp(t)
 
-	got, err := FetchReplies(context.Background(), "abcdefghijk", locale.Locale{}, 20)
+	got, _, err := FetchReplies(context.Background(), "abcdefghijk", locale.Locale{}, 20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +100,7 @@ func TestFetchRepliesGroupsThemByCommentAndKeepsSomeOfEach(t *testing.T) {
 		t.Errorf("replies = %v, want %d replies of c1 in order", got, RepliesPerThread)
 	}
 	data, _ := os.ReadFile(log)
-	if !strings.Contains(string(data), "max_comments=120,20,100,5") {
+	if !strings.Contains(string(data), "max_comments=220,20,200,10") {
 		t.Errorf("yt-dlp should be asked for replies: %s", data)
 	}
 }

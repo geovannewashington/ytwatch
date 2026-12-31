@@ -1,9 +1,11 @@
 package tui
 
 import (
+	"math"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/lucasb-eyer/go-colorful"
 
 	"github.com/geovannewashington/ytwatch/internal/media"
 	"github.com/geovannewashington/ytwatch/internal/theme"
@@ -88,6 +90,50 @@ func ApplyTheme(t theme.Theme) {
 	footerStyle = plain(muted)
 	helpBoxStyle = box(accent).Padding(1, 2)
 	keyStyle = plain(secondary)
+	buildWarmth(t)
+}
+
+// defaultWarmth is the scale of the likes for a theme with the colours of the
+// terminal, whose exact values are not known.
+var defaultWarmth = []string{"#7f849c", "#7fa3d0", "#74bfae", "#a8c47a", "#e3c56b", "#e8995c", "#ee6a63"}
+
+// warmth are the colours of the likes of a comment, from few to many. Each step
+// is ten times as many likes.
+var warmth []colorful.Color
+
+// buildWarmth takes the scale from the theme: grey, blue, green, yellow, orange
+// and red.
+func buildWarmth(t theme.Theme) {
+	scale := []string{t.Color("muted"), t.Color("saved"), t.Color("secondary"), t.Color("accent"), t.Color("short"), t.Color("vod"), t.Color("live")}
+
+	warmth = nil
+	for _, hex := range scale {
+		c, err := colorful.Hex(hex)
+		if err != nil {
+			scale = nil
+			break
+		}
+		warmth = append(warmth, c)
+	}
+	if scale != nil {
+		return
+	}
+
+	warmth = nil
+	for _, hex := range defaultWarmth {
+		c, _ := colorful.Hex(hex)
+		warmth = append(warmth, c)
+	}
+}
+
+// likesStyle is warmer the more likes there are: grey for one, green around a
+// thousand and red from a million on.
+func likesStyle(likes int64) lipgloss.Style {
+	at := min(math.Log10(float64(max(likes, 1))), float64(len(warmth)-1))
+	low := min(int(at), len(warmth)-2)
+	mixed := warmth[low].BlendLab(warmth[low+1], at-float64(low)).Clamped()
+
+	return lipgloss.NewStyle().Foreground(lipgloss.Color(mixed.Hex()))
 }
 
 // eqFrames is one bar of the playing equalizer over time.

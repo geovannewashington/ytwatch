@@ -239,6 +239,7 @@ type Model struct {
 	mouseOn      bool             // the terminal sends the mouse to ytwatch (m turns it on and off)
 	margin       int              // empty columns left of the layout when the terminal is wider than [ui] max_width
 	confirmQuit  bool             // waiting for y/n after q or Ctrl+C
+	gifs         commentGIFs      // the pictures of the comments that are open
 	confirm      *confirmation    // a question in the footer, waiting for y
 	undo         *undoAction
 
@@ -522,6 +523,7 @@ func (m *Model) Close() {
 	}
 
 	if m.kitty != nil {
+		m.kitty.DeleteGIFs()
 		m.kitty.Delete()
 	}
 }
@@ -1189,6 +1191,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = tea.Batch(cmd, tick)
 	}
 
+	if gifs := m.syncGIFs(); gifs != nil {
+		cmd = tea.Batch(cmd, gifs)
+	}
+	if cover := m.placeGIF(); cover != nil {
+		cmd = tea.Batch(cmd, cover)
+	}
+
 	if draw := m.drawNative(); draw != nil {
 		cmd = tea.Batch(cmd, draw)
 	}
@@ -1297,6 +1306,21 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case repliesMsg:
 		return m, m.applyReplies(msg)
+
+	case gifStillMsg:
+		m.gifStillRead(msg)
+		return m, nil
+
+	case gifFramesMsg:
+		m.gifFramesRead(msg)
+		return m, nil
+
+	case gifCoveredMsg:
+		return m, m.coverGIF(msg.key)
+
+	case gifTickMsg:
+		m.gifTick()
+		return m, nil
 
 	case channelInfoMsg:
 		return m, m.applyChannelInfo(msg)

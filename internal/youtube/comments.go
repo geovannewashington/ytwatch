@@ -18,7 +18,7 @@ const (
 
 	// RepliesPerThread is how many replies of a comment are read. YouTube lists
 	// them in pages of its own, and each page is one more request.
-	RepliesPerThread = 5
+	RepliesPerThread = 10
 
 	// MaxReplyThreads is how many of the first comments get their replies read.
 	// Reading replies takes a request for every comment that has them, so it
@@ -45,19 +45,43 @@ type Comment struct {
 	// Parent is "root" for a comment, and the ID of the comment it answers for a
 	// reply.
 	Parent string `json:"parent"`
+	// ReplyCount is how many replies the comment has, also the ones that were not
+	// read. It is 0 when that is not known: yt-dlp does not say it.
+	ReplyCount int `json:"-"`
+	// GIF is the moving picture of the comment. yt-dlp does not know of it.
+	GIF GIF `json:"-"`
+}
+
+// GIF is a moving picture that someone added to a comment, often with no text.
+type GIF struct {
+	// URL is where the picture is, or "" when the comment has none.
+	URL string
+	// Width and Height are its size in pixels.
+	Width, Height int
 }
 
 // FetchComments reads the first top comments of the video id, without replies.
-// yt-dlp reads them from the start each time, so asking for more costs a little
-// more each time. It asks YouTube without a video or a player. The list is
-// empty when the video has none or has them turned off.
+// They come from the pages the website reads, see commentReader. When YouTube
+// refuses those, yt-dlp reads them instead: it starts over each time, so more
+// comments cost more, and it does not see GIFs. The list is empty when the
+// video has none or has them turned off.
 func FetchComments(ctx context.Context, id string, loc locale.Locale, parents int) ([]Comment, error) {
+	if !(media.Video{ID: id}).HasVideoID() {
+		return nil, errors.New("not a video")
+	}
+
+	reader := readerFor(id, loc)
+	comments, err := reader.top(ctx, parents)
+	if !errors.Is(err, errNoWebComments) {
+		return comments, err
+	}
+
 	all, err := runComments(ctx, id, loc, commentSpec(parents, 0))
 	if err != nil {
 		return nil, err
 	}
 
-	var comments []Comment
+	reader.refuse()
 	for _, c := range all {
 		if c.isTop() {
 			comments = append(comments, c)
@@ -68,14 +92,34 @@ func FetchComments(ctx context.Context, id string, loc locale.Locale, parents in
 }
 
 // FetchReplies reads the replies of the first comments of the video id, up to
-// RepliesPerThread of each, by the ID of the comment they answer.
-func FetchReplies(ctx context.Context, id string, loc locale.Locale, parents int) (map[string][]Comment, error) {
-	all, err := runComments(ctx, id, loc, commentSpec(parents, RepliesPerThread))
-	if err != nil {
-		return nil, err
+// RepliesPerThread of each, by the ID of the comment they answer. rest has the
+// comments that have more, as far as that is known.
+func FetchReplies(ctx context.Context, id string, loc locale.Locale, parents int) (replies map[string][]Comment, rest map[string]bool, err error) {
+	replies, rest, err = readerFor(id, loc).replies(ctx, parents)
+	if !errors.Is(err, errNoWebComments) {
+		return replies, rest, err
 	}
 
-	return groupReplies(all), nil
+	all, err := runComments(ctx, id, loc, commentSpec(parents, RepliesPerThread))
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return groupReplies(all), nil, nil
+}
+
+// FetchThreadReplies reads the next replies of the comment commentID, and
+// returns all that were read of it. rest reports whether there are more. It
+// only works for a comment that has a ReplyCount.
+func FetchThreadReplies(ctx context.Context, id, commentID string, loc locale.Locale) (replies []Comment, rest bool, err error) {
+	reader := readerFor(id, loc)
+
+	t := reader.thread(commentID)
+	if t == nil {
+		return nil, false, errors.New("could not read the replies")
+	}
+
+	return reader.threadReplies(ctx, t, true)
 }
 
 // groupReplies puts the replies under the top comment of their thread, in the
@@ -160,10 +204,17 @@ func parseComments(data []byte) ([]Comment, error) {
 	}
 
 	for i, c := range dump.Comments {
-		if runes := []rune(c.Text); len(runes) > maxCommentRunes {
-			dump.Comments[i].Text = string(runes[:maxCommentRunes]) + "..."
-		}
+		dump.Comments[i].Text = shortComment(c.Text)
 	}
 
 	return dump.Comments, nil
+}
+
+// shortComment cuts a text that is too long for the screen.
+func shortComment(text string) string {
+	if runes := []rune(text); len(runes) > maxCommentRunes {
+		return string(runes[:maxCommentRunes]) + "..."
+	}
+
+	return text
 }
