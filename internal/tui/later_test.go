@@ -310,3 +310,24 @@ func TestXDoesNothingInAPlaylistWithTheSameName(t *testing.T) {
 		t.Error("a YouTube playlist is not the saved list")
 	}
 }
+
+func TestASavedVideoWithoutALengthLeavesOnceItIsKnown(t *testing.T) {
+	m := laterModel(t, 2)
+	m.SetConfig(config.Default())
+	for i := range m.items {
+		m.items[i].Duration = 0
+		m.selected = i
+		typeKey(m, "w")
+	}
+	m.progress = map[string]time.Duration{"video000000": 59 * time.Second, "video000001": 10 * time.Second}
+
+	for _, v := range m.items {
+		v.Duration = 60
+		m.fillLater(v)
+	}
+
+	saved := later.Load(m.laterPath)
+	if len(saved) != 1 || saved[0].ID != "video000001" || saved[0].Duration != 60 {
+		t.Fatalf("saved = %v", saved)
+	}
+}

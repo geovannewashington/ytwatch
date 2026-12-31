@@ -47,6 +47,10 @@ func (m *Model) dropWatchedLater(videos []media.Video, ended bool) {
 		if !m.isLater(v.ID) {
 			continue
 		}
+		if v.Duration <= 0 {
+			// The details may have come after the video was started.
+			v.Duration = m.laterDuration(v.ID)
+		}
 		if v.IsShort() {
 			if !ended || len(videos) != 1 {
 				continue
@@ -66,6 +70,41 @@ func (m *Model) dropWatchedLater(videos []media.Video, ended bool) {
 		return
 	}
 	m.status = plural(removed, "video") + " left " + laterTitle + noteMark + "you watched it"
+}
+
+// laterDuration is the length of the saved video with id, or 0.
+func (m *Model) laterDuration(id string) float64 {
+	for _, entry := range m.later {
+		if entry.ID == id {
+			return entry.Duration
+		}
+	}
+
+	return 0
+}
+
+// fillLater keeps the length of a video that was saved without one, as happens
+// when its details could not be read then. Without a length it could never
+// count as watched. It leaves the list at once when it was watched already.
+func (m *Model) fillLater(v media.Video) {
+	if m.laterPath == "" || v.Duration <= 0 {
+		return
+	}
+
+	for i, entry := range m.later {
+		if entry.ID != v.ID || entry.Duration > 0 {
+			continue
+		}
+
+		m.later[i].Duration = v.Duration
+		if err := later.Save(m.laterPath, m.later); err != nil {
+			m.status = "Could not save the list" + noteMark + clean(err.Error())
+			return
+		}
+		m.dropWatchedLater([]media.Video{v}, false)
+
+		return
+	}
 }
 
 // wantsEnd tells whether mpv is asked to report the end of the video: a single

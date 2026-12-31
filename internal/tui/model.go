@@ -1370,6 +1370,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.generation != m.generation {
 			return m, nil
 		}
+		m.fillLater(msg.video)
 		return m, tea.Batch(m.handleSearchEvent(youtube.Event{
 			Kind:  youtube.EventDetails,
 			Video: msg.video,
