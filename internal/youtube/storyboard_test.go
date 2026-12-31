@@ -3,6 +3,7 @@ package youtube
 import (
 	"testing"
 
+	"github.com/geovannewashington/ytwatch/internal/media"
 	"github.com/geovannewashington/ytwatch/internal/storyboard"
 )
 
@@ -27,5 +28,27 @@ func TestParseStoryboardSheets(t *testing.T) {
 
 	if got := parseStoryboardSheets([]byte("not json")); got != nil {
 		t.Errorf("broken answer gave %+v", got)
+	}
+}
+
+func TestAddExtrasReadsTheGraphAndCaptions(t *testing.T) {
+	var details media.Video
+	addExtras(&details, []byte(`{"heatmap":[{"value":0.5},{"value":7}],"automatic_captions":{"en":[]}}`))
+	if len(details.Heatmap) != 2 || details.Heatmap[1] != 1 || !details.CaptionsKnown || !details.Captions {
+		t.Errorf("details = %+v", details)
+	}
+
+	var none media.Video
+	addExtras(&none, []byte(`{"subtitles":{}}`))
+	if none.CaptionsKnown {
+		t.Error("an empty list said that there are no captions")
+	}
+}
+
+func TestAChatReplayIsNotCaptions(t *testing.T) {
+	var details media.Video
+	addExtras(&details, []byte(`{"subtitles":{"live_chat":[]}}`))
+	if details.CaptionsKnown || details.Captions {
+		t.Errorf("details = %+v", details)
 	}
 }

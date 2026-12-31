@@ -4,8 +4,42 @@ import (
 	"encoding/json"
 	"math"
 
+	"github.com/geovannewashington/ytwatch/internal/media"
 	"github.com/geovannewashington/ytwatch/internal/storyboard"
 )
+
+// addExtras adds to details what the answer of yt-dlp has and media.Video does
+// not read by itself, which the watch page gives otherwise: the small pictures,
+// the "most replayed" graph and whether there are captions.
+func addExtras(details *media.Video, answer []byte) {
+	var video struct {
+		Heatmap []struct {
+			Value float64 `json:"value"`
+		} `json:"heatmap"`
+		Subtitles map[string]json.RawMessage `json:"subtitles"`
+		Automatic map[string]json.RawMessage `json:"automatic_captions"`
+	}
+	if err := json.Unmarshal(answer, &video); err != nil {
+		return
+	}
+
+	for _, point := range video.Heatmap[:min(len(video.Heatmap), maxHeatmap)] {
+		details.Heatmap = append(details.Heatmap, min(1, max(0, point.Value)))
+	}
+
+	// The chat replay of a past stream is listed as a subtitle.
+	delete(video.Subtitles, "live_chat")
+
+	// An empty list may be one that was refused, so it says nothing.
+	if len(video.Subtitles) > 0 || len(video.Automatic) > 0 {
+		details.CaptionsKnown, details.Captions = true, true
+	}
+
+	// The pictures of a live stream cannot be read from this answer.
+	if !details.IsLive {
+		details.StoryboardSheets = parseStoryboardSheets(answer)
+	}
+}
 
 // parseStoryboardSheets reads the small pictures of a video from the answer of
 // yt-dlp, which lists each size as a "format" with one fragment for every

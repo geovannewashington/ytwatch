@@ -1158,8 +1158,8 @@ func fetchGroup(
 			continue
 		}
 		got++
-		if !playlist && !details.IsLive {
-			details.StoryboardSheets = parseStoryboardSheets(scanner.Bytes())
+		if !playlist {
+			addExtras(&details, scanner.Bytes())
 		}
 		found(media.MergeDetails(base, details))
 	}
