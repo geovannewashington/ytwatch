@@ -46,6 +46,8 @@ type Input struct {
 	Heatmap []float64
 	// StoryboardSpec is the description of the pictures from the watch page.
 	StoryboardSpec string
+	// StoryboardSheets are used when there is no StoryboardSpec.
+	StoryboardSheets []storyboard.Sheets
 	// LiveStart is when a live stream began, or zero. The pictures of a live
 	// stream are found by the time from its start, so without it there are none.
 	// It is the start time of the watch page, and the pictures count from a little
@@ -104,7 +106,11 @@ func Prepare(ctx context.Context, dir string, in Input) (args []string, done <-c
 	var spec storyboard.Spec
 	var level int
 	var origin time.Time // where the pictures of a live stream start to count
-	if parsed, err := storyboard.Parse(in.StoryboardSpec); err == nil {
+	parsed, err := storyboard.Parse(in.StoryboardSpec)
+	if err != nil {
+		parsed, err = storyboard.FromSheets(in.StoryboardSheets)
+	}
+	if err == nil {
 		if index, chosen, ok := parsed.Choose(in.Duration); ok && (!chosen.Live || !in.LiveStart.IsZero()) {
 			spec, level = parsed, index
 			width, height := storyboard.FrameSize(chosen)

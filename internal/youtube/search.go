@@ -1017,7 +1017,7 @@ func fetchGroup(
 	loc locale.Locale,
 	found func(media.Video),
 ) error {
-	ctx, cancel := context.WithTimeout(parent, 9*time.Second+time.Duration(len(group)-1)*6*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 15*time.Second+time.Duration(len(group)-1)*9*time.Second)
 	defer cancel()
 
 	playlist := group[0].IsPlaylist()
@@ -1036,17 +1036,19 @@ func fetchGroup(
 			"--socket-timeout", "6", "--extractor-retries", "1", "--retries", "1",
 		}
 	}
-	// Only metadata is wanted, not streams, so the player script is skipped. The
-	// fields used are the same without it, and each lookup takes about half the
-	// time and CPU. A playlist lookup does not use the player.
+	// These videos are mostly those whose watch page was refused, as happens to
+	// the address of many VPNs ("confirm you're not a bot"). The default clients
+	// of yt-dlp are refused too, but the one of the embedded player often is not,
+	// so both are asked and yt-dlp merges the answers. The player script is not
+	// skipped: without it there are no storyboards. A playlist lookup does not
+	// use the player.
 	//
-	// "configs" is never skipped, and the client is the default one: with
-	// player_skip=configs, or with player_client=web, yt-dlp 2026.12.06 fails
-	// with "cannot access local variable 'new_player_ytcfg'", and every video
-	// whose watch page ytwatch cannot read gets no details at all.
+	// "configs" is never skipped, and the "web" client is not asked for: with
+	// either, yt-dlp 2026.12.06 fails with "cannot access local variable
+	// 'new_player_ytcfg'".
 	var youtubeArgs []string
 	if !playlist {
-		youtubeArgs = []string{"player_skip=js", "player_client=default"}
+		youtubeArgs = []string{"player_client=default,web_embedded"}
 	}
 	args = append(loc.YtDlpArgs(youtubeArgs...), args...)
 
@@ -1082,6 +1084,9 @@ func fetchGroup(
 			continue
 		}
 		got++
+		if !playlist && !details.IsLive {
+			details.StoryboardSheets = parseStoryboardSheets(scanner.Bytes())
+		}
 		found(media.MergeDetails(base, details))
 	}
 	waitErr := cmd.Wait()

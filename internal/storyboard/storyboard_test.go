@@ -571,3 +571,31 @@ func TestFollowLiveFetchesTheRecentSheetsThenTheNewOnesAndDeletesTheOld(t *testi
 		t.Errorf("no half-written file may stay: %v", parts)
 	}
 }
+
+func TestFromSheetsRefusesOtherHosts(t *testing.T) {
+	for _, address := range []string{
+		"http://i.ytimg.com/a", "https://127.0.0.1/a", "https://ytimg.com.example.org/a", "file:///etc/passwd",
+	} {
+		spec, err := FromSheets([]Sheets{{Width: 160, Height: 90, Cols: 5, Rows: 5, Count: 20, URLs: []string{address}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := spec.SheetURL(0, 0); err == nil {
+			t.Errorf("%q was allowed as %q", address, got)
+		}
+	}
+}
+
+func TestFromSheetsLimitsTheFrames(t *testing.T) {
+	spec, err := FromSheets([]Sheets{{Width: 160, Height: 90, Cols: 5, Rows: 5, Count: 1000, URLs: []string{"https://i.ytimg.com/a"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.Levels[0].Count != 25 {
+		t.Errorf("Count = %d, want 25", spec.Levels[0].Count)
+	}
+
+	if _, err := FromSheets([]Sheets{{Width: 9000, Height: 90, Cols: 5, Rows: 5, Count: 20, URLs: []string{"https://i.ytimg.com/a"}}}); err == nil {
+		t.Error("a huge frame was accepted")
+	}
+}

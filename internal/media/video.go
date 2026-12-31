@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/geovannewashington/ytwatch/internal/storyboard"
 )
 
 var validVideoID = regexp.MustCompile(`^[A-Za-z0-9_-]{6,20}$`)
@@ -89,6 +91,9 @@ type Video struct {
 	// StoryboardSpec describes the small pictures of the video that the seek bar
 	// shows under the mouse, as the watch page gives it. See package storyboard.
 	StoryboardSpec string `json:"-"`
+	// StoryboardSheets are the same pictures as yt-dlp gives them, for a video
+	// whose watch page could not be read.
+	StoryboardSheets []storyboard.Sheets `json:"-"`
 
 	// ChatReplayToken is the continuation token of the chat replay, from the
 	// watch page. The replay window cannot open without it.
@@ -684,6 +689,9 @@ func MergeDetails(base, details Video) Video {
 	}
 	if details.StoryboardSpec != "" {
 		base.StoryboardSpec = details.StoryboardSpec
+	}
+	if len(details.StoryboardSheets) > 0 {
+		base.StoryboardSheets = details.StoryboardSheets
 	}
 	if details.CaptionsKnown {
 		base.CaptionsKnown, base.Captions = true, details.Captions

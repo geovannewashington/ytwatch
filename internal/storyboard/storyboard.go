@@ -135,6 +135,53 @@ type Spec struct {
 	base   string
 	Levels []Level
 	live   bool
+	// sheets are the addresses of the sheets of each level, for a spec that was
+	// made by FromSheets and so has no base address.
+	sheets [][]string
+}
+
+// Sheets is one size of the pictures of a video, given with the address of
+// every sheet instead of a spec string. This is what yt-dlp reports.
+type Sheets struct {
+	Width, Height int // of one frame, in pixels
+	Cols, Rows    int // the frames in one sheet
+	Count         int // the number of frames of the video
+	URLs          []string
+}
+
+// FromSheets makes the Spec of a video from its sheets. The frames are spread
+// over the video. A size that cannot be used is left out, and an address that is
+// not allowed is refused by SheetURL, as one from a watch page is.
+func FromSheets(sizes []Sheets) (Spec, error) {
+	var result Spec
+	for _, size := range sizes {
+		if len(result.Levels) == maxLevels {
+			break
+		}
+
+		level := Level{
+			Width: size.Width, Height: size.Height, Cols: size.Cols, Rows: size.Rows,
+			Count: size.Count, Name: "sheet",
+		}
+		if len(size.URLs) == 0 || level.Frames() <= 0 {
+			continue
+		}
+
+		// The count is computed, so it may be a frame more than the sheets hold.
+		level.Count = min(level.Count, len(size.URLs)*level.Frames())
+		if !sane(level) {
+			continue
+		}
+
+		result.Levels = append(result.Levels, level)
+		result.sheets = append(result.sheets, size.URLs)
+	}
+
+	if len(result.Levels) == 0 {
+		return Spec{}, errors.New("no storyboard")
+	}
+
+	return result, nil
 }
 
 // Parse reads the spec string of the watch page: an address with $L and $N in
@@ -284,6 +331,15 @@ func (s Spec) SheetURL(index, sheet int) (string, error) {
 	level := s.Levels[index]
 	if !level.hasSheet(sheet) {
 		return "", errors.New("no such sheet")
+	}
+
+	if s.sheets != nil {
+		address := s.sheets[index][sheet]
+		if !AddressAllowed(address) {
+			return "", errors.New("storyboard address not allowed")
+		}
+
+		return address, nil
 	}
 
 	if s.live {

@@ -249,12 +249,13 @@ func uiInput(videos []media.Video) mpvui.Input {
 	}
 
 	return mpvui.Input{
-		VideoID:        v.ID,
-		Title:          v.Title,
-		Duration:       time.Duration(v.Duration * float64(time.Second)),
-		Heatmap:        v.Heatmap,
-		StoryboardSpec: v.StoryboardSpec,
-		LiveStart:      liveStart,
+		VideoID:          v.ID,
+		Title:            v.Title,
+		Duration:         time.Duration(v.Duration * float64(time.Second)),
+		Heatmap:          v.Heatmap,
+		StoryboardSpec:   v.StoryboardSpec,
+		StoryboardSheets: v.StoryboardSheets,
+		LiveStart:        liveStart,
 	}
 }
 

@@ -35,7 +35,9 @@ func TestTheDetailsLookupOfYtDlpAvoidsTheOptionsThatBreakIt(t *testing.T) {
 
 	data, _ := os.ReadFile(argsFile)
 	args := string(data)
-	if !strings.Contains(args, "player_skip=js") || !strings.Contains(args, "player_client=default") {
+	// The embedded client gets through a block, and player_skip=js would lose
+	// the storyboards.
+	if !strings.Contains(args, "player_client=default,web_embedded") || strings.Contains(args, "player_skip") {
 		t.Errorf("args:\n%s", args)
 	}
 	if strings.Contains(args, "configs") || strings.Contains(args, "player_client=web") {
