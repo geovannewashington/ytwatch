@@ -52,7 +52,7 @@ func testKitty(w *bytes.Buffer, tmux bool) *Kitty {
 func TestKittyTransmissionIsChunked(t *testing.T) {
 	k := testKitty(nil, false)
 	data := make([]byte, 7000) // 9336 base64 bytes: 3 chunks
-	out := k.transmission(data, 20, 5)
+	out := k.transmission(kittyID, data, 20, 5)
 
 	parts := strings.Split(strings.TrimSuffix(out, "\x1b\\"), "\x1b\\")
 	if len(parts) != 3 {
@@ -89,7 +89,7 @@ func TestKittyTransmissionIsChunked(t *testing.T) {
 }
 
 func TestKittySingleChunkEndsWithM0(t *testing.T) {
-	out := testKitty(nil, false).transmission([]byte("tiny"), 1, 1)
+	out := testKitty(nil, false).transmission(kittyID, []byte("tiny"), 1, 1)
 	if !strings.Contains(out, ",m=0;") || strings.Count(out, "\x1b_G") != 1 {
 		t.Errorf("one chunk with m=0 expected: %q", out)
 	}
@@ -97,7 +97,7 @@ func TestKittySingleChunkEndsWithM0(t *testing.T) {
 
 func TestKittyTmuxWrapsEverySequenceWithDoubledEscapes(t *testing.T) {
 	k := testKitty(nil, true)
-	out := k.transmission(make([]byte, 7000), 20, 5)
+	out := k.transmission(kittyID, make([]byte, 7000), 20, 5)
 
 	for _, seq := range strings.SplitAfter(out, "\x1b\\\x1b\\")[:1] {
 		if !strings.HasPrefix(seq, "\x1bPtmux;\x1b\x1b_Ga=T") {
@@ -116,7 +116,7 @@ func TestKittyTmuxWrapsEverySequenceWithDoubledEscapes(t *testing.T) {
 }
 
 func TestPlaceholderLines(t *testing.T) {
-	lines := placeholderLines(12, 3, 4)
+	lines := placeholderLines(kittyID, 12, 3, 4)
 	if len(lines) != 3 {
 		t.Fatalf("%d lines", len(lines))
 	}

@@ -2,6 +2,7 @@ package preview
 
 import (
 	"fmt"
+	"image"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -22,9 +23,13 @@ func HalfBlocks(path string, maxCols, maxRows int) ([]string, error) {
 		return nil, fmt.Errorf("no room for a thumbnail")
 	}
 
-	img := scaleTo(src, cols, rows*2)
+	return halfBlockLines(scaleTo(src, cols, rows*2), cols, rows, strings.Repeat(" ", (maxCols-cols)/2)), nil
+}
+
+// halfBlockLines draws an image of cols by rows*2 pixels, with pad before each
+// line.
+func halfBlockLines(img *image.RGBA, cols, rows int, pad string) []string {
 	profile := lipgloss.ColorProfile()
-	pad := strings.Repeat(" ", (maxCols-cols)/2)
 
 	lines := make([]string, rows)
 	for y := range rows {
@@ -46,5 +51,5 @@ func HalfBlocks(path string, maxCols, maxRows int) ([]string, error) {
 		lines[y] = line.String()
 	}
 
-	return lines, nil
+	return lines
 }

@@ -1228,7 +1228,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.BlurMsg:
 		m.unfocused = true
-		if m.hideOnBlur && m.output.Mode == preview.ModeUeberzug {
+		if m.hideOnBlur && m.output.Mode == preview.ModeUeberzug && !m.overlay.TakesFocus() {
 			m.blurred = true
 			m.settleSeq++ // queued redraws must not bring the image back
 			m.overlay.Remove()
@@ -1238,6 +1238,10 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// A workspace switch or a floating window can leave the image
 		// misplaced; coming back to the terminal draws it again.
 		m.blurred, m.unfocused = false, false
+		if m.overlay.TakesFocus() {
+			return m, m.animatePlaying() // to draw again would never end
+		}
+
 		return m, tea.Batch(m.settleThumbnail(), m.animatePlaying())
 
 	case tea.WindowSizeMsg:
@@ -1549,6 +1553,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmd, m.loadMore(), m.loadChannelDescription())
 
 	case tea.KeyMsg:
+		m.overlay.Typed()
 		m.playFirst = false // the user took over, so a later search does not play by itself
 		if question := m.confirm; question != nil {
 			m.confirm = nil
@@ -3119,19 +3124,21 @@ func (m *Model) settleThumbnail() tea.Cmd {
 	m.settleSeq++
 	seq := m.settleSeq
 
-	tick := func(d time.Duration) tea.Cmd {
-		return tea.Tick(d, func(time.Time) tea.Msg { return refreshThumbMsg{seq: seq} })
+	var ticks []tea.Cmd
+	for _, d := range m.overlay.SettleTimes() {
+		ticks = append(ticks, tea.Tick(d, func(time.Time) tea.Msg { return refreshThumbMsg{seq: seq} }))
 	}
 
-	return tea.Batch(tick(250*time.Millisecond), tick(900*time.Millisecond))
+	return tea.Batch(ticks...)
 }
 
 // redrawThumbnail sends the image again, which makes ueberzugpp
 // read the position of the terminal again.
 func (m *Model) redrawThumbnail() {
-	if m.output.Mode != preview.ModeUeberzug {
+	if m.output.Mode != preview.ModeUeberzug || m.overlay.TakesFocus() {
 		return
 	}
+	m.overlay.InvalidateGIF() // Update places it again
 	if m.width < wideWidth || m.height < minHeight || m.menuOpen() {
 		return
 	}

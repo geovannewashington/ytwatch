@@ -238,6 +238,9 @@ func fetchImage(ctx context.Context, thumbURL string) ([]byte, error) {
 	return data, nil
 }
 
+// Overlay draws images over the terminal with one ueberzugpp: the thumbnail, and
+// the GIF of the selected comment. There is one process because its tmux hooks,
+// which hide the images when the window changes, know only the last one started.
 type Overlay struct {
 	output string // ueberzugpp --output value; empty lets ueberzugpp choose
 
@@ -247,16 +250,36 @@ type Overlay struct {
 	done   chan error
 	active bool
 
+	thumbnail, gif layer
+
+	size termSize      // of the terminal when ueberzugpp started
+	desk desktop       // keeps the windows in their places, or nil
+	stop chan struct{} // closed when the overlay ends
+	wake chan struct{} // asks for a look at the places of the windows
+
+	terminal string    // the id of its window, see grid.find
+	typedAt  time.Time // the last key, see Typed
+
+	started time.Time
+	crashes int       // one after the other
+	retryAt time.Time // ueberzugpp is not started before it
+}
+
+// layer is one of the images.
+type layer struct {
 	visible bool       // an image was added and not removed since
 	shown   placement  // what was added last; valid while visible
 	pending *placement // newest request not sent yet
 	timer   *time.Timer
 	lastAdd time.Time
+	waits   bool // pending waits, see mustWait and crashedLocked
 }
 
 type placement struct {
 	path       string
 	x, y, w, h int
+
+	imageW, imageH int // in pixels, 0 when unknown
 }
 
 // addGap is the shortest time between two add commands. ueberzugpp makes a
@@ -265,27 +288,41 @@ type placement struct {
 // Requests in between are dropped; the newest one is always sent.
 const addGap = 150 * time.Millisecond
 
+// ShowsGIFs reports whether an --output value of ueberzugpp gives a window that
+// moves a GIF. The others write to the terminal, where text scrolls over them.
+func ShowsGIFs(output string) bool { return output == "wayland" || output == "x11" }
+
 // Configure sets the ueberzugpp --output value, see Output.Ueberzug.
-func (o *Overlay) Configure(output string) { o.output = output }
+func (o *Overlay) Configure(output string) {
+	o.output, o.desk = output, nil
+	if output == "wayland" {
+		o.desk = detectDesktop(os.Getenv)
+	}
+}
 
 func Available() bool {
 	_, err := exec.LookPath("ueberzugpp")
 	return err == nil
 }
 
+// startLocked starts ueberzugpp when it does not run. It measures the terminal
+// only when it starts, so after the size of the font or the window changed it is
+// started again: the images would have the wrong size and place.
 func (o *Overlay) startLocked() bool {
+	size := terminalSize()
 	if o.active && o.cmd != nil && o.cmd.Process != nil {
 		select {
 		case <-o.done:
-			// The overlay process exited unexpectedly. Reset the stale handles
-			// so the next Show call can start a clean process.
-			if o.stdin != nil {
-				_ = o.stdin.Close()
-			}
-			o.cmd, o.stdin, o.done, o.active, o.visible = nil, nil, nil, false, false
+			o.crashedLocked()
 		default:
-			return true
+			if size == o.size {
+				return true
+			}
+			o.killLocked()
 		}
+	}
+	if time.Now().Before(o.retryAt) {
+		return false
 	}
 
 	path, err := exec.LookPath("ueberzugpp")
@@ -293,9 +330,14 @@ func (o *Overlay) startLocked() bool {
 		return false
 	}
 
-	args := []string{"layer"}
+	// ueberzugpp moves a GIF only when libvips reads it.
+	args := []string{"layer", "--no-opencv"}
 	if o.output != "" {
 		args = append(args, "--output", o.output)
+	}
+
+	if h, ok := o.desk.(hyprland); ok {
+		h.addRules()
 	}
 
 	cmd := exec.Command(path, args...)
@@ -311,25 +353,249 @@ func (o *Overlay) startLocked() bool {
 	}
 
 	done := make(chan error, 1)
-	o.cmd, o.stdin, o.done, o.active = cmd, stdin, done, true
-	go func() { done <- cmd.Wait() }()
+	o.cmd, o.stdin, o.done, o.active, o.size, o.started = cmd, stdin, done, true, size, time.Now()
+	go func() {
+		done <- cmd.Wait()
+
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		if o.cmd == cmd { // nobody ended it
+			o.crashedLocked()
+		}
+	}()
+
+	if o.desk != nil && o.stop == nil {
+		o.stop, o.wake = make(chan struct{}), make(chan struct{}, 1)
+		go o.desk.watch(o.stop, o.look)
+		go o.keepPlaces(o.stop, o.wake)
+	}
 
 	return true
 }
 
-// sendLocked writes payload to ueberzugpp. A failed write means the process
-// died, so it is started again once and the write is retried.
-func (o *Overlay) sendLocked(payload map[string]any) bool {
-	for range 2 {
-		if !o.startLocked() || o.stdin == nil {
-			return false
+const (
+	firstRetry = 200 * time.Millisecond
+	lastRetry  = 10 * time.Second
+	livesWell  = 5 * time.Second // an end after it is not one more crash in a row
+)
+
+// crashedLocked makes the images come back after ueberzugpp ended by itself. It
+// does so on Hyprland and niri when no window has the focus.
+func (o *Overlay) crashedLocked() {
+	if time.Since(o.started) > livesWell {
+		o.crashes = 0
+	}
+	wait := min(firstRetry<<max(0, min(o.crashes, 10)-3), lastRetry)
+	o.crashes++
+	o.retryAt = time.Now().Add(wait)
+
+	for _, l := range []*layer{&o.thumbnail, &o.gif} {
+		if l.visible && l.shown.path != "" && l.pending == nil {
+			shown := l.shown
+			l.pending = &shown
 		}
-		if o.writeLocked(payload) {
-			return true
+		l.waits = l.pending != nil
+	}
+	o.forgetLocked()
+
+	time.AfterFunc(wait, func() {
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		o.flushWaitingLocked()
+	})
+}
+
+// flushWaitingLocked sends the images that waited, if they can be shown now.
+func (o *Overlay) flushWaitingLocked() {
+	for _, l := range []*layer{&o.thumbnail, &o.gif} {
+		if l.waits {
+			l.waits = false
+			o.flushLocked(l)
 		}
 	}
+}
 
-	return false
+// forgetLocked drops an ueberzugpp that ended.
+func (o *Overlay) forgetLocked() {
+	if o.stdin != nil {
+		_ = o.stdin.Close()
+	}
+
+	o.cmd, o.stdin, o.done, o.active = nil, nil, nil, false
+	o.thumbnail.visible, o.gif.visible = false, false
+}
+
+// killLocked ends ueberzugpp at once. When it ends by itself it takes away the
+// tmux hooks, also those of the next one, so it gets no time for that.
+func (o *Overlay) killLocked() {
+	if o.cmd != nil && o.cmd.Process != nil {
+		_ = o.cmd.Process.Kill()
+		_ = os.Remove(filepath.Join(os.TempDir(), fmt.Sprintf("ueberzugpp-%d.socket", o.cmd.Process.Pid)))
+	}
+	o.forgetLocked()
+}
+
+// focusReturns is how long the focus can be away after a new image on niri.
+const focusReturns = time.Second
+
+// TakesFocus reports whether a change of focus now comes from an image that was
+// just added. On niri every new window gets the focus, and ueberzugpp gives it
+// back to the terminal.
+func (o *Overlay) TakesFocus() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	return o.stealsFocus() && (time.Since(o.thumbnail.lastAdd) < focusReturns || time.Since(o.gif.lastAdd) < focusReturns)
+}
+
+func (o *Overlay) stealsFocus() bool {
+	_, ok := o.desk.(niri)
+	return ok
+}
+
+// SettleTimes are the times after a change of the layout at which the image is
+// sent again, for a tmux hook that hid it. On niri each time takes the focus, so
+// there is one, when the first image has settled.
+func (o *Overlay) SettleTimes() []time.Duration {
+	if o.stealsFocus() {
+		return []time.Duration{focusReturns + 2*addGap}
+	}
+
+	return []time.Duration{250 * time.Millisecond, 900 * time.Millisecond}
+}
+
+// GIFShown reports whether the window of the GIF is there, and does not wait or
+// end again and again.
+func (o *Overlay) GIFShown() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	return o.active && o.gif.visible && !o.gif.waits &&
+		time.Since(o.gif.lastAdd) >= gifOpens && (o.crashes == 0 || time.Since(o.started) > time.Second)
+}
+
+// gifOpens is how long the window of an image can take to open.
+const gifOpens = 200 * time.Millisecond
+
+// look asks keepPlaces to check the windows. It never waits.
+func (o *Overlay) look() {
+	o.mu.Lock()
+	wake := o.wake
+	o.mu.Unlock()
+
+	select {
+	case wake <- struct{}{}:
+	default: // it is about to look already
+	}
+}
+
+// deskLooks are the times after a change at which the windows are checked: the
+// window of a new image takes a moment, and ueberzugpp then moves it itself.
+var deskLooks = []time.Duration{0, 4, 8, 16, 30, 60, 120, 250}
+
+// keepPlaces keeps the windows of ueberzugpp in their places.
+func (o *Overlay) keepPlaces(stop, wake <-chan struct{}) {
+	for {
+		select {
+		case <-stop:
+			return
+		case <-wake:
+		}
+
+		g, ok := terminalGrid()
+		for i := 0; ok && i < len(deskLooks); i++ {
+			select {
+			case <-stop:
+				return
+			case <-wake: // something changed again
+				g, ok = terminalGrid()
+				i = 0
+			case <-time.After(deskLooks[i] * time.Millisecond):
+			}
+
+			if ok {
+				o.fixPlaces(g)
+			}
+		}
+	}
+}
+
+func (o *Overlay) fixPlaces(g grid) {
+	windows, err := o.desk.windows()
+	if err != nil {
+		return
+	}
+
+	o.mu.Lock()
+	terminal, ok := g.find(windows, parentPID, o.terminal, o.typed())
+	if !ok {
+		o.flushWaitingLocked() // it is not known what they wait for
+		o.mu.Unlock()
+		return
+	}
+	o.terminal = terminal.id
+	if takesImages(windows, terminal) {
+		o.flushWaitingLocked()
+	}
+
+	pid := -1
+	if o.cmd != nil && o.cmd.Process != nil {
+		pid = o.cmd.Process.Pid
+	}
+	var images []placement
+	for _, l := range []*layer{&o.thumbnail, &o.gif} {
+		if l.visible && l.shown.path != "" {
+			images = append(images, l.shown)
+		}
+	}
+	o.mu.Unlock()
+
+	for _, f := range findFixes(windows, terminal, g, pid, images) {
+		_ = o.desk.apply(f, terminal)
+	}
+}
+
+// Typed tells the overlay that a key came: the window with the focus is then the
+// terminal, also when its program has others.
+func (o *Overlay) Typed() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	o.typedAt = time.Now()
+}
+
+// typed reports whether the focus is still where the last key was typed.
+func (o *Overlay) typed() bool {
+	return time.Since(o.typedAt) < 100*time.Millisecond
+}
+
+// mustWait reports whether an image cannot be added now, see takesImages.
+func (o *Overlay) mustWait() bool {
+	if o.desk == nil {
+		return false
+	}
+
+	windows, err := o.desk.windows()
+	if err != nil {
+		return false
+	}
+	g, ok := terminalGrid()
+	if !ok {
+		return false
+	}
+	// The first image comes when ytwatch starts, mostly in the window in use.
+	terminal, ok := g.find(windows, parentPID, o.terminal, o.typed() || o.terminal == "")
+	if !ok {
+		return false
+	}
+	o.terminal = terminal.id
+
+	return !takesImages(windows, terminal)
+}
+
+// sendLocked writes payload to ueberzugpp, and starts it when it does not run.
+func (o *Overlay) sendLocked(payload map[string]any) bool {
+	return o.startLocked() && o.stdin != nil && o.writeLocked(payload)
 }
 
 func (o *Overlay) writeLocked(payload map[string]any) bool {
@@ -339,16 +605,9 @@ func (o *Overlay) writeLocked(payload map[string]any) bool {
 	}
 
 	encoded = append(encoded, '\n')
-	if _, err := o.stdin.Write(encoded); err != nil {
-		if o.stdin != nil {
-			_ = o.stdin.Close()
-		}
-		if o.cmd != nil && o.cmd.Process != nil {
-			_ = o.cmd.Process.Kill()
-		}
-
-		o.active, o.visible = false, false
-		o.cmd, o.stdin, o.done = nil, nil, nil
+	if _, err := o.stdin.Write(encoded); err != nil { // it died
+		_ = o.cmd.Process.Kill()
+		o.crashedLocked()
 
 		return false
 	}
@@ -356,7 +615,7 @@ func (o *Overlay) writeLocked(payload map[string]any) bool {
 	return true
 }
 
-// Show queues the image; see addGap. It returns false when ueberzugpp cannot
+// Show queues the thumbnail; see addGap. It returns false when ueberzugpp cannot
 // be started.
 func (o *Overlay) Show(path string, x, y, width, height int) bool {
 	if path == "" || width < 8 || height < 3 {
@@ -367,78 +626,150 @@ func (o *Overlay) Show(path string, x, y, width, height int) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
-	if !o.startLocked() {
-		return false
-	}
+	return o.showLocked(&o.thumbnail, newPlacement(path, x, y, width, height))
+}
 
-	o.pending = &placement{path, x, y, width, height}
-	if o.timer != nil {
-		return true // the timer will send the newest request
-	}
-	if wait := addGap - time.Since(o.lastAdd); wait > 0 {
-		o.timer = time.AfterFunc(wait, o.flush)
+// ShowGIF queues a GIF, that moves by itself, in width by height cells. It covers text that scrolls, so one that moves away is removed first:
+// the wait for the new one would leave it over the wrong comment.
+func (o *Overlay) ShowGIF(path string, x, y, width, height int) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+
+	// This is asked for all the time, so an unchanged one is not read again.
+	shown := o.gif.shown
+	if o.gif.visible && o.gif.pending == nil && o.size == terminalSize() &&
+		shown.path == path && shown.x == x && shown.y == y && shown.w == width && shown.h == height {
 		return true
 	}
 
-	o.flushLocked()
+	next := newPlacement(path, x, y, width, height)
+	if o.gif.visible && o.gif.shown != next && o.gif.shown != (placement{}) {
+		o.removeLocked(&o.gif)
+	}
+
+	return o.showLocked(&o.gif, next)
+}
+
+func (o *Overlay) showLocked(l *layer, next placement) bool {
+	if !o.startLocked() && !time.Now().Before(o.retryAt) {
+		return false
+	}
+
+	l.pending = &next
+	if l.timer != nil {
+		return true // the timer will send the newest request
+	}
+	if wait := addGap - time.Since(l.lastAdd); wait > 0 {
+		l.timer = time.AfterFunc(wait, func() { o.flush(l) })
+		return true
+	}
+
+	o.flushLocked(l)
 
 	return true
 }
 
-func (o *Overlay) flush() {
+func (o *Overlay) flush(l *layer) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.timer = nil
-	o.flushLocked()
+	l.timer = nil
+	o.flushLocked(l)
 }
 
-func (o *Overlay) flushLocked() {
-	p := o.pending
-	o.pending = nil
-	if p == nil || (o.visible && o.shown == *p) {
+// identify gives the name of an image for ueberzugpp.
+func (o *Overlay) identify(l *layer) string {
+	if l == &o.gif {
+		return "ytwatch-gif"
+	}
+
+	return "ytwatch-preview"
+}
+
+func (o *Overlay) flushLocked(l *layer) {
+	p := l.pending
+	l.pending = nil
+	if p == nil || (l.visible && l.shown == *p) {
 		return
 	}
 
-	o.lastAdd = time.Now()
+	l.waits = time.Now().Before(o.retryAt) || o.mustWait()
+	if l.waits {
+		l.pending = p // crashedLocked or keepPlaces sends it
+		return
+	}
+
+	name := o.identify(l)
+	l.lastAdd = time.Now()
 	// Adding the same identifier replaces the image without a remove.
-	o.visible = o.sendLocked(map[string]any{
-		"action": "add", "identifier": "ytwatch-preview", "path": p.path,
+	l.visible = o.sendLocked(map[string]any{
+		"action": "add", "identifier": name, "path": p.path,
 		"x": p.x, "y": p.y, "max_width": p.w, "max_height": p.h,
 		"scaler": "fit_contain",
 	})
-	if o.visible {
-		o.shown = *p
+	if !l.visible {
+		if time.Now().Before(o.retryAt) {
+			l.pending, l.waits = p, true
+		}
+		return
+	}
+
+	l.shown = *p
+	if o.desk != nil {
+		select {
+		case o.wake <- struct{}{}:
+		default:
+		}
 	}
 }
 
-// Invalidate makes the next Show send the image again even when it is
+// Invalidate makes the next Show send the thumbnail again even when it is
 // unchanged. The new add replaces the old window, so there is no gap.
 func (o *Overlay) Invalidate() {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.shown = placement{}
+	o.thumbnail.shown = placement{}
 }
 
+// InvalidateGIF does the same for the next ShowGIF.
+func (o *Overlay) InvalidateGIF() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.gif.shown = placement{}
+}
+
+// Remove takes the thumbnail away.
 func (o *Overlay) Remove() {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	o.removeLocked(&o.thumbnail)
+}
 
-	o.pending = nil
-	if o.timer != nil {
-		o.timer.Stop()
-		o.timer = nil
+// RemoveGIF takes the GIF away.
+func (o *Overlay) RemoveGIF() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.removeLocked(&o.gif)
+}
+
+func (o *Overlay) removeLocked(l *layer) {
+	l.pending, l.waits = nil, false
+	if l.timer != nil {
+		l.timer.Stop()
+		l.timer = nil
 	}
 
-	if !o.active || o.stdin == nil || !o.visible {
+	if !o.active || o.stdin == nil || !l.visible {
 		return
 	}
 
-	o.visible = false
-	_ = o.writeLocked(removeCommand)
-	o.removeAgainLocked()
+	l.visible = false
+	_ = o.writeLocked(o.removeCommand(l))
+	o.removeAgainLocked(l)
 }
 
-var removeCommand = map[string]any{"action": "remove", "identifier": "ytwatch-preview"}
+func (o *Overlay) removeCommand(l *layer) map[string]any {
+	return map[string]any{"action": "remove", "identifier": o.identify(l)}
+}
 
 // lateRemoveWindow is how long after an add a remove is sent again.
 const lateRemoveWindow = 3 * time.Second
@@ -448,8 +779,8 @@ const lateRemoveWindow = 3 * time.Second
 // the window exists finds nothing, and the window then stays on screen, over
 // whatever the user switched to. A remove for an image that is not there does
 // nothing.
-func (o *Overlay) removeAgainLocked() {
-	added := o.lastAdd
+func (o *Overlay) removeAgainLocked(l *layer) {
+	added := l.lastAdd
 	if time.Since(added) > lateRemoveWindow {
 		return
 	}
@@ -459,8 +790,8 @@ func (o *Overlay) removeAgainLocked() {
 			o.mu.Lock()
 			defer o.mu.Unlock()
 			// A newer add means the image is wanted again.
-			if o.active && o.stdin != nil && !o.visible && o.lastAdd.Equal(added) {
-				_ = o.writeLocked(removeCommand)
+			if o.active && o.stdin != nil && !l.visible && l.lastAdd.Equal(added) {
+				_ = o.writeLocked(o.removeCommand(l))
 			}
 		})
 	}
@@ -468,14 +799,13 @@ func (o *Overlay) removeAgainLocked() {
 
 func (o *Overlay) Close() {
 	o.Remove()
+	o.RemoveGIF()
 
 	o.mu.Lock()
 	defer o.mu.Unlock()
 
-	if o.stdin != nil {
-		_ = o.stdin.Close()
-	}
 	if o.cmd != nil && o.cmd.Process != nil && o.active {
+		_ = o.stdin.Close()
 		_ = o.cmd.Process.Signal(syscall.SIGTERM)
 		select {
 		case <-o.done:
@@ -483,8 +813,20 @@ func (o *Overlay) Close() {
 			_ = o.cmd.Process.Kill()
 		}
 	}
+	o.forgetLocked()
 
-	o.active, o.visible = false, false
+	if o.stop != nil {
+		close(o.stop)
+		o.stop = nil
+	}
+}
+
+// newPlacement also reads the size of the image, to know its window by.
+func newPlacement(path string, x, y, w, h int) placement {
+	p := placement{path: path, x: x, y: y, w: w, h: h}
+	p.imageW, p.imageH = imageSize(path)
+
+	return p
 }
 
 func DescriptionSnippet(value string, maxRunes int) string {

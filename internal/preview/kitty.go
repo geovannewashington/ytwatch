@@ -8,12 +8,13 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 
 	"golang.org/x/sys/unix"
 )
 
 const (
-	kittyID     = 42 // the one image id; a new transmission replaces the image
+	kittyID     = 42 // the image id of the thumbnail; a new transmission replaces it
 	placeholder = "\U0010EEEE"
 	chunkSize   = 4096 // the most base64 bytes in one escape sequence
 )
@@ -21,7 +22,8 @@ const (
 // rowDiacritics are the first entries of kitty's rowcolumn-diacritics table:
 // the combining mark after a placeholder names its row (and column) number.
 var rowDiacritics = []rune{
-	0x0305, 0x030D, 0x030E, 0x0310, 0x0312, 0x033D, 0x033E, 0x033F, 0x0346, 0x034A,
+	0x0305, 0x030D, 0x030E, 0x0310, 0x0312, 0x033D, 0x033E, 0x033F,
+	0x0346, 0x034A, 0x034B, 0x034C, 0x0350, 0x0351, 0x0352, 0x0357,
 }
 
 // Kitty draws images with the kitty graphics protocol. The pixels are sent once
@@ -40,22 +42,39 @@ type Kitty struct {
 		cellW, cellH int
 	}
 	transmitted bool // an image is stored in the terminal, whatever sent says
+
+	gifMu   sync.Mutex
+	gifIDs  map[int]bool // the pictures of comments that the terminal has
+	gifTurn int          // DeleteGIFs starts a new one
 }
 
 // NewKitty returns a Kitty that writes its sequences to w.
 func NewKitty(w io.Writer, tmux bool) *Kitty {
-	return &Kitty{w: w, tmux: tmux, cell: terminalCellSize}
+	return &Kitty{w: w, tmux: tmux, cell: TerminalCellSize}
 }
 
-// terminalCellSize is the pixel size of a cell of the terminal on stdout. A
+// TerminalCellSize is the pixel size of a cell of the terminal on stdout. A
 // terminal that does not report it gets cells twice as tall as wide.
-func terminalCellSize() (w, h int) {
-	ws, err := unix.IoctlGetWinsize(int(os.Stdout.Fd()), unix.TIOCGWINSZ)
-	if err != nil || ws.Xpixel == 0 || ws.Ypixel == 0 || ws.Col == 0 || ws.Row == 0 {
+func TerminalCellSize() (w, h int) {
+	size := terminalSize()
+	if size.cols == 0 || size.rows == 0 || size.w == 0 || size.h == 0 {
 		return 10, 20
 	}
 
-	return int(ws.Xpixel / ws.Col), int(ws.Ypixel / ws.Row)
+	return size.w / size.cols, size.h / size.rows
+}
+
+// termSize is the size of the terminal on stdout, in cells and in pixels.
+type termSize struct{ cols, rows, w, h int }
+
+// terminalSize is zero without a terminal. Not every terminal says its pixels.
+func terminalSize() termSize {
+	ws, err := unix.IoctlGetWinsize(int(os.Stdout.Fd()), unix.TIOCGWINSZ)
+	if err != nil {
+		return termSize{}
+	}
+
+	return termSize{int(ws.Col), int(ws.Row), int(ws.Xpixel), int(ws.Ypixel)}
 }
 
 // KittyImage is an image that is ready to be sent to the terminal.
@@ -93,11 +112,11 @@ func (k *Kitty) Prepare(path string, maxCols, maxRows int) (*KittyImage, error) 
 	}
 
 	return &KittyImage{
-		Lines: placeholderLines(cols, rows, (maxCols-cols)/2),
+		Lines: placeholderLines(kittyID, cols, rows, (maxCols-cols)/2),
 		path:  path,
 		cols:  cols, rows: rows,
 		cellW: cellW, cellH: cellH,
-		data: k.transmission(encoded.Bytes(), cols, rows),
+		data: k.transmission(kittyID, encoded.Bytes(), cols, rows),
 	}, nil
 }
 
@@ -135,7 +154,7 @@ func (k *Kitty) Delete() {
 // transmission is the escape sequences that send a PNG and create its virtual
 // placement. Only the first chunk carries the keys besides m and q; q=2 is in
 // every chunk, because the replies would otherwise arrive as key presses.
-func (k *Kitty) transmission(data []byte, cols, rows int) string {
+func (k *Kitty) transmission(id int, data []byte, cols, rows int) string {
 	payload := base64.StdEncoding.EncodeToString(data)
 
 	var out strings.Builder
@@ -150,7 +169,7 @@ func (k *Kitty) transmission(data []byte, cols, rows int) string {
 
 		keys := fmt.Sprintf("q=2,m=%d", more)
 		if first {
-			keys = fmt.Sprintf("a=T,U=1,f=100,t=d,i=%d,c=%d,r=%d,", kittyID, cols, rows) + keys
+			keys = fmt.Sprintf("a=T,U=1,f=100,t=d,i=%d,c=%d,r=%d,", id, cols, rows) + keys
 		}
 
 		out.WriteString(k.escape(keys + ";" + chunk))
@@ -173,11 +192,11 @@ func (k *Kitty) escape(body string) string {
 // placeholderLines are the rows of the image: the placeholder cells coloured
 // with the image id. Only the first cell of a row names its row and column;
 // the others follow from it.
-func placeholderLines(cols, rows, pad int) []string {
+func placeholderLines(id, cols, rows, pad int) []string {
 	lines := make([]string, rows)
 	for y := range rows {
 		lines[y] = strings.Repeat(" ", pad) +
-			fmt.Sprintf("\x1b[38;5;%dm", kittyID) +
+			fmt.Sprintf("\x1b[38;5;%dm", id) +
 			placeholder + string(rowDiacritics[y]) + string(rowDiacritics[0]) +
 			strings.Repeat(placeholder, cols-1) +
 			"\x1b[39m"

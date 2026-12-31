@@ -106,9 +106,9 @@ const problems = [
     code: "set -g allow-passthrough on\nset -g focus-events on",
   },
   {
-    title: "The thumbnail is a tiled window on Hyprland",
-    text: "Make it float with a window rule.",
-    code: "windowrule = float, class:^(ueberzugpp_.*)$",
+    title: "The terminal loses the focus for a moment on niri",
+    text: "niri gives the focus to every new window, also to an image. Add this rule to its config.",
+    code: 'window-rule {\n    match app-id="^ueberzugpp_"\n    open-floating true\n    open-focused false\n    border { off; }\n    focus-ring { off; }\n}',
   },
 ];
 ---
