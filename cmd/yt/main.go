@@ -52,17 +52,17 @@ func main() {
 	}
 
 	if len(args) == 1 && (args[0] == "-v" || args[0] == "--version") {
-		fmt.Printf("ytwatch %s\n", versionString())
+		fmt.Printf("yt (ytwatch) %s\n", versionString())
 		return
 	}
 
-	// "ytwatch update" and "ytwatch update --check" only: a search that starts
-	// with the word, such as "ytwatch update ubuntu", is still a search.
+	// "yt update" and "yt update --check" only: a search that starts
+	// with the word, such as "yt update ubuntu", is still a search.
 	if len(args) > 0 && args[0] == "update" && (len(args) == 1 || len(args) == 2 && args[1] == "--check") {
 		os.Exit(runUpdate(args[1:], versionString(), os.Stdout, os.Stderr))
 	}
 
-	// "ytwatch --captions ID LANG" is run by the controls of mpv.
+	// "yt --captions ID LANG" is run by the controls of mpv.
 	if isCaptionsCommand(args) {
 		cfg, err := config.Load()
 		if err != nil {
@@ -72,11 +72,11 @@ func main() {
 		os.Exit(runCaptions(args, cfg, os.Stdout, os.Stderr))
 	}
 
-	// "ytwatch transcript LINK" prints the text of the video and exits.
+	// "yt transcript LINK" prints the text of the video and exits.
 	if isTranscriptCommand(args) {
 		cfg, err := config.Load()
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "ytwatch: config error:", err)
+			fmt.Fprintln(os.Stderr, "yt: config error:", err)
 			cfg = config.Default()
 		}
 
@@ -87,7 +87,7 @@ func main() {
 	if (len(args) == 1 || installOnly) && (args[0] == "doctor" || args[0] == "--doctor") {
 		cfg, err := config.Load()
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "ytwatch: config error:", err)
+			fmt.Fprintln(os.Stderr, "yt: config error:", err)
 			cfg = config.Default()
 		}
 
@@ -109,20 +109,20 @@ func main() {
 		return
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "ytwatch:", err)
+		fmt.Fprintln(os.Stderr, "yt:", err)
 		os.Exit(2)
 	}
 
 	if _, err := exec.LookPath("yt-dlp"); err != nil {
-		fmt.Fprintln(os.Stderr, "ytwatch: yt-dlp is required. Install it with your package manager (pacman -S yt-dlp, dnf install yt-dlp, brew install yt-dlp) or pipx install yt-dlp.")
+		fmt.Fprintln(os.Stderr, "yt: yt-dlp is required. Install it with your package manager (pacman -S yt-dlp, dnf install yt-dlp, brew install yt-dlp) or pipx install yt-dlp.")
 		fmt.Fprintln(os.Stderr, "On Debian and Ubuntu the packaged yt-dlp is often too old for YouTube, so prefer pipx or the release binary.")
-		fmt.Fprintln(os.Stderr, "Run 'ytwatch doctor' to check everything ytwatch needs.")
+		fmt.Fprintln(os.Stderr, "Run 'yt doctor' to check everything ytwatch needs.")
 		os.Exit(1)
 	}
 
 	cfg, err := config.Load()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "ytwatch: config error:", err)
+		fmt.Fprintln(os.Stderr, "yt: config error:", err)
 		os.Exit(1)
 	}
 
@@ -182,7 +182,7 @@ func main() {
 
 	if _, err := program.Run(); err != nil {
 		model.Close()
-		fmt.Fprintln(os.Stderr, "ytwatch:", err)
+		fmt.Fprintln(os.Stderr, "yt:", err)
 		os.Exit(1)
 	}
 	model.Close()

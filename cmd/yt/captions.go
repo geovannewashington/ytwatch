@@ -9,7 +9,7 @@ import (
 	"github.com/geovannewashington/ytwatch/internal/player"
 )
 
-// isCaptionsCommand tells whether args are "ytwatch --captions ID LANG". It is
+// isCaptionsCommand tells whether args are "yt --captions ID LANG". It is
 // not for people: the controls in mpv run it to get a translation of the
 // automatic captions, which needs the cookies of the config.
 func isCaptionsCommand(args []string) bool {
@@ -21,7 +21,7 @@ func isCaptionsCommand(args []string) bool {
 func runCaptions(args []string, cfg config.Config, stdout, stderr io.Writer) int {
 	text, err := player.FetchTranslation(context.Background(), cfg, args[1], args[2])
 	if err != nil {
-		fmt.Fprintln(stderr, "ytwatch:", err)
+		fmt.Fprintln(stderr, "yt:", err)
 		return 1
 	}
 

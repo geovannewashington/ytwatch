@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io/fs"
 	"strings"
 	"testing"
 
@@ -15,8 +16,10 @@ func fakeUpdate(t *testing.T, latest string, downloadErr error) *string {
 	t.Helper()
 
 	var replaced string
-	oldL, oldD, oldE, oldR := updateLatest, updateDownload, updateExecutable, updateReplace
-	t.Cleanup(func() { updateLatest, updateDownload, updateExecutable, updateReplace = oldL, oldD, oldE, oldR })
+	oldL, oldD, oldE, oldR, oldS := updateLatest, updateDownload, updateExecutable, updateReplace, updateShortName
+	t.Cleanup(func() {
+		updateLatest, updateDownload, updateExecutable, updateReplace, updateShortName = oldL, oldD, oldE, oldR, oldS
+	})
 
 	updateLatest = func(context.Context) (update.Version, error) { return update.ParseVersion(latest) }
 	updateDownload = func(context.Context, update.Version, string) ([]byte, error) {
@@ -27,6 +30,8 @@ func fakeUpdate(t *testing.T, latest string, downloadErr error) *string {
 		replaced = path + ":" + string(program)
 		return nil
 	}
+
+	updateShortName = func(path string) (string, error) { return path, nil }
 
 	return &replaced
 }
@@ -60,6 +65,32 @@ func TestUpdateDoesNothingWhenCurrentOrNewer(t *testing.T) {
 		if code := runUpdate(nil, current, &out, &errs); code != 0 || *replaced != "" || !strings.Contains(out.String(), "up to date") {
 			t.Errorf("%s: code %d, replaced %q, out %q", current, code, *replaced, out.String())
 		}
+	}
+}
+
+func TestUpdateGivesTheShortNameToACurrentProgram(t *testing.T) {
+	fakeUpdate(t, "0.2.0", nil)
+
+	var named []string
+	var failure error
+	updateShortName = func(path string) (string, error) {
+		named = append(named, path)
+		return path, failure
+	}
+
+	var out, errs bytes.Buffer
+	runUpdate([]string{"--check"}, "0.2.0", &out, &errs)
+	if len(named) != 0 {
+		t.Error("--check changes nothing")
+	}
+
+	if code := runUpdate(nil, "0.2.0", &out, &errs); code != 0 || len(named) != 1 || errs.Len() != 0 {
+		t.Errorf("code %d, named %q, err %q", code, named, errs.String())
+	}
+
+	failure = fs.ErrPermission
+	if code := runUpdate(nil, "0.2.0", &out, &errs); code != 0 || errs.Len() != 0 {
+		t.Errorf("a package manager owns the file: code %d, err %q", code, errs.String())
 	}
 }
 

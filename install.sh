@@ -6,7 +6,7 @@
 # What it does, in order:
 #   1. downloads the ytwatch release for this machine from GitHub,
 #   2. checks the download against the release's SHA-256 checksum,
-#   3. installs the ytwatch program in ~/.local/bin,
+#   3. installs it as "yt" in ~/.local/bin, with "ytwatch" as a link to it,
 #   4. shows the command that installs the programs ytwatch needs (mpv, yt-dlp,
 #      ...) and asks before running it.
 # It uses sudo only inside that last command, and only if you say yes.
@@ -123,12 +123,31 @@ say "Checksum ok."
 tar -xzf "$TMP/$NAME" -C "$TMP" ytwatch || fail "$NAME does not contain ytwatch."
 
 mkdir -p "$INSTALL_DIR"
+
+# Another program can be called yt too. Only a yt that ytwatch is a link to was
+# installed by this script, so any other one is left alone.
+COMMAND=yt
+if [ -e "$INSTALL_DIR/yt" ] && [ "$(readlink "$INSTALL_DIR/ytwatch" 2>/dev/null || true)" != yt ]; then
+	COMMAND=ytwatch
+fi
+
 # Written under another name and then renamed, so a running ytwatch is not
 # overwritten halfway.
 install -m 755 "$TMP/ytwatch" "$INSTALL_DIR/ytwatch.new"
-mv -f "$INSTALL_DIR/ytwatch.new" "$INSTALL_DIR/ytwatch"
+mv -f "$INSTALL_DIR/ytwatch.new" "$INSTALL_DIR/$COMMAND"
+[ "$COMMAND" = ytwatch ] || ln -sf yt "$INSTALL_DIR/ytwatch"
 
 say "Installed $("$INSTALL_DIR/ytwatch" --version) in $INSTALL_DIR"
+
+if [ "$COMMAND" = ytwatch ]; then
+	say "$INSTALL_DIR/yt is another program, so the command is ytwatch."
+else
+	OTHER=$(command -v yt 2>/dev/null || true)
+	case $OTHER in
+	"" | "$INSTALL_DIR/yt") say "Start it with: yt" ;;
+	*) say "Your shell finds another yt first ($OTHER). Start this one with: ytwatch" ;;
+	esac
+fi
 
 case ":$PATH:" in
 *":$INSTALL_DIR:"*) ;;

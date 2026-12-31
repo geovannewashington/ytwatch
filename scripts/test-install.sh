@@ -38,9 +38,9 @@ DIST=${1:-}
 if [ -z "$DIST" ]; then
 	DIST=$WORK/dist
 	mkdir -p "$DIST"
-	(cd "$ROOT" && go build -ldflags "-X main.version=0.0.0-test" -o "$WORK/ytwatch" ./cmd/ytwatch)
 	tar -czf "$DIST/ytwatch_0.0.0-test_linux_$ARCH.tar.gz" -C "$WORK" ytwatch
 	(cd "$DIST" && sha256sum ./*.tar.gz | sed 's| \./| |' >checksums.txt)
+	(cd "$ROOT" && go build -ldflags "-X main.version=0.0.0-test" -o "$WORK/ytwatch" ./cmd/yt)
 fi
 
 release() { # release <folder>: lay out the files like GitHub does
@@ -75,7 +75,10 @@ install_sh() { # install_sh <release folder> <install dir> <options...>
 
 BIN1=$WORK/bin1
 check "installs the latest release" install_sh "$WORK/release" "$BIN1" --no-deps >"$WORK/out1" 2>&1
-check "the program is executable" test -x "$BIN1/ytwatch"
+check "the program is executable" test -x "$BIN1/yt"
+check "ytwatch is a link to yt" test "$(readlink "$BIN1/ytwatch")" = yt
+check "installing again keeps both names" install_sh "$WORK/release" "$BIN1" --no-deps >/dev/null 2>&1
+check "ytwatch is still a link to yt" test "$(readlink "$BIN1/ytwatch")" = yt
 check "the program reports its version" "$BIN1/ytwatch" --version
 check "it says the checksum was checked" grep -q "Checksum ok" "$WORK/out1"
 check "no temporary file is left behind" test ! -e "$BIN1/ytwatch.new"
@@ -84,6 +87,21 @@ BIN2=$WORK/bin2
 check "installs a chosen version" detached env VERSION=v9.9.9 YTWATCH_RELEASES_URL="file://$WORK/release" \
 	YTWATCH_INSTALL_DIR="$BIN2" sh "$ROOT/install.sh" --no-deps >/dev/null 2>&1
 check "that version is installed" test -x "$BIN2/ytwatch"
+
+# The first releases were installed as ytwatch.
+OLD=$WORK/old
+mkdir -p "$OLD"
+cp "$BIN1/yt" "$OLD/ytwatch"
+check "an install with the old name is updated" install_sh "$WORK/release" "$OLD" --no-deps >/dev/null 2>&1
+check "it becomes a link to yt" test "$(readlink "$OLD/ytwatch")" = yt
+
+# A yt that is another program must stay.
+OTHER=$WORK/other
+mkdir -p "$OTHER"
+echo "something else" >"$OTHER/yt"
+check "installs beside another yt" install_sh "$WORK/release" "$OTHER" --no-deps >/dev/null 2>&1
+check "the other yt is not changed" grep -q "something else" "$OTHER/yt"
+check "ytwatch is the program then" "$OTHER/ytwatch" --version
 
 # A damaged download must fail and install nothing.
 release "$WORK/bad"

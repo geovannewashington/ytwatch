@@ -13,14 +13,14 @@ body:
     id: version
     attributes:
       label: Version
-      description: The output of `ytwatch --version`.
-      placeholder: ytwatch 0.1.0
+      description: The output of `yt --version`.
+      placeholder: yt (ytwatch) 0.1.0
     validations:
       required: true
   - type: textarea
     id: doctor
     attributes:
-      label: Output of `ytwatch doctor`
+      label: Output of `yt doctor`
       render: text
     validations:
       required: true

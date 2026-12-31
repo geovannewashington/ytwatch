@@ -59,14 +59,14 @@ var optional = []helpRow{
 	{"wmctrl", "moves windows to a workspace on X11 (not needed on i3)"},
 }
 
-// usageText is the help page: ytwatch --help.
+// usageText is the help page: yt --help.
 func usageText(version string, r *lipgloss.Renderer, t theme.Theme) string {
 	s := newHelpStyles(r, t)
 
 	sections := []helpSection{
 		{"USAGE", []helpRow{
-			{"ytwatch [OPTIONS] [QUERY|LINK]", ""},
-			{"ytwatch COMMAND [OPTIONS]", ""},
+			{"yt [OPTIONS] [QUERY|LINK]", ""},
+			{"yt COMMAND [OPTIONS]", ""},
 			{"", "Without a query it opens with the search line active. A link to a video,"},
 			{"", "playlist or channel opens that page."},
 		}},
@@ -95,12 +95,12 @@ func usageText(version string, r *lipgloss.Renderer, t theme.Theme) string {
 			{"", "Options only last for that run. Defaults are in the config file."},
 		}},
 		{"EXAMPLES", []helpRow{
-			{"ytwatch Go interfaces", "search"},
-			{"ytwatch -t channels xqc", "find channels"},
-			{"ytwatch -t live -d long speedrun", "long live streams"},
-			{"ytwatch -p -q 720p lofi radio", "play the first result in 720p"},
-			{"ytwatch https://youtu.be/ID", "open a link"},
-			{"ytwatch continue", "keep watching"},
+			{"yt Go interfaces", "search"},
+			{"yt -t channels xqc", "find channels"},
+			{"yt -t live -d long speedrun", "long live streams"},
+			{"yt -p -q 720p lofi radio", "play the first result in 720p"},
+			{"yt https://youtu.be/ID", "open a link"},
+			{"yt continue", "keep watching"},
 		}},
 		{"KEYS", []helpRow{
 			{"i", "search (edits the last one, Ctrl+U clears it)"},
@@ -124,7 +124,7 @@ func usageText(version string, r *lipgloss.Renderer, t theme.Theme) string {
 
 	var b strings.Builder
 
-	b.WriteString(s.title.Render("ytwatch "+version) + s.text.Render(" 🌼 a calm way to find and watch YouTube from your terminal") + "\n")
+	b.WriteString(s.title.Render("yt (ytwatch) "+version) + s.text.Render(" 🌼 a calm way to find and watch YouTube from your terminal") + "\n")
 
 	for _, section := range sections {
 		b.WriteString("\n" + s.heading.Render(section.heading) + "\n")
@@ -151,7 +151,7 @@ func usageText(version string, r *lipgloss.Renderer, t theme.Theme) string {
 		}
 	}
 
-	b.WriteString("\n" + s.text.Render("Run ") + s.name.Render("ytwatch doctor") +
+	b.WriteString("\n" + s.text.Render("Run ") + s.name.Render("yt doctor") +
 		s.text.Render(" to see which programs are installed.") + "\n")
 	b.WriteString(s.text.Render("Inside ytwatch, press ") + s.name.Render("?") +
 		s.text.Render(" for the keyboard help."))

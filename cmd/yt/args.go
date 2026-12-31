@@ -39,7 +39,7 @@ func parseArgs(args []string) (parsed, error) {
 		fpsSet                    bool
 	)
 
-	fs := flag.NewFlagSet("ytwatch", flag.ContinueOnError)
+	fs := flag.NewFlagSet("yt", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	for _, name := range []string{"t", "type"} {
 		fs.StringVar(&kind, name, "", "")
@@ -68,7 +68,7 @@ func parseArgs(args []string) (parsed, error) {
 			return p, err
 		}
 
-		return p, fmt.Errorf("%s (see ytwatch --help)", strings.TrimPrefix(err.Error(), "flag provided but not defined: -"))
+		return p, fmt.Errorf("%s (see yt --help)", strings.TrimPrefix(err.Error(), "flag provided but not defined: -"))
 	}
 
 	words := fs.Args()

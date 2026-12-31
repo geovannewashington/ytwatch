@@ -1,5 +1,5 @@
 // Package update finds the newest release of ytwatch and replaces the running
-// program with it. Nothing here runs by itself: it is for "ytwatch update".
+// program with it. Nothing here runs by itself: it is for "yt update".
 //
 // What it trusts: the files come from GitHub over https, and the archive is
 // accepted only when its SHA-256 matches the one in checksums.txt of the same
@@ -292,3 +292,27 @@ func Executable() (string, error) {
 
 // Arch is the processor of this computer, as the releases name it.
 func Arch() string { return runtime.GOARCH }
+
+// ShortName gives a program that was installed as "ytwatch" its name "yt", and
+// leaves "ytwatch" as a link to it, so both work. It returns where the program
+// is now. A "yt" that is already there may be another program, so it is never
+// replaced, and the program keeps its old name then.
+func ShortName(path string) (string, error) {
+	if filepath.Base(path) != "ytwatch" {
+		return path, nil
+	}
+
+	short := filepath.Join(filepath.Dir(path), "yt")
+	if _, err := os.Lstat(short); !errors.Is(err, os.ErrNotExist) {
+		return path, nil
+	}
+
+	if err := os.Rename(path, short); err != nil {
+		return path, err
+	}
+	if err := os.Symlink("yt", path); err != nil {
+		return path, errors.Join(err, os.Rename(short, path))
+	}
+
+	return short, nil
+}

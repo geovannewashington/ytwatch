@@ -22,7 +22,7 @@ type Output struct {
 	// Ueberzug is the value for ueberzugpp's --output; empty lets ueberzugpp
 	// choose. Only used in Ueberzug mode.
 	Ueberzug string
-	// Reason says why the mode was chosen, for ytwatch doctor.
+	// Reason says why the mode was chosen, for yt doctor.
 	Reason string
 }
 

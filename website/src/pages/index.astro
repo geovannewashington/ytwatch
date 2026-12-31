@@ -34,14 +34,14 @@ const sections = [
 ];
 
 const commands = [
-  { label: "Search", code: "ytwatch lofi radio" },
-  { label: "Play the first result", code: "ytwatch -p lofi radio" },
-  { label: "Only live streams", code: "ytwatch -t live dark souls" },
-  { label: "Creative Commons, audio only", code: "ytwatch --cc -a edm songs" },
-  { label: "Continue the last video", code: "ytwatch continue" },
-  { label: "What you played", code: "ytwatch history" },
-  { label: "Videos you saved", code: "ytwatch later" },
-  { label: "Channels you follow", code: "ytwatch subs" },
+  { label: "Search", code: "yt lofi radio" },
+  { label: "Play the first result", code: "yt -p lofi radio" },
+  { label: "Only live streams", code: "yt -t live dark souls" },
+  { label: "Creative Commons, audio only", code: "yt --cc -a edm songs" },
+  { label: "Continue the last video", code: "yt continue" },
+  { label: "What you played", code: "yt history" },
+  { label: "Videos you saved", code: "yt later" },
+  { label: "Channels you follow", code: "yt subs" },
 ];
 
 const keyGroups = [
@@ -159,9 +159,11 @@ const problems = [
         <p>The line at the top is the easy way. Or pick yours:</p>
 
         <CodeBlock label="Arch Linux (AUR), packaged by the community" code="yay -S ytwatch-bin" />
-        <CodeBlock label="Go 1.23 or newer" code="go install github.com/geovannewashington/ytwatch/cmd/ytwatch@latest" />
+        <CodeBlock label="Go 1.23 or newer" code="go install github.com/geovannewashington/ytwatch/cmd/yt@latest" />
         <CodeBlock label="From source" code={`git clone ${repository}.git && cd ytwatch && make install`} />
-        <CodeBlock label="Update (on the AUR, use your AUR helper)" code="ytwatch update" />
+        <CodeBlock label="Update (on the AUR, use your AUR helper)" code="yt update" />
+
+        <p>The command is <code>yt</code>. <code>ytwatch</code> is a link to it, so it works too.</p>
 
         <h3>You need</h3>
         <p>
@@ -180,7 +182,7 @@ const problems = [
           <li><strong>wmctrl:</strong> workspaces on X11 (not needed on i3).</li>
           <li><strong>A Nerd Font:</strong> small icons.</li>
         </ul>
-        <CodeBlock label="See what is missing" code="ytwatch doctor" />
+        <CodeBlock label="See what is missing" code="yt doctor" />
       </section>
 
       <section id="start">
@@ -236,7 +238,7 @@ const problems = [
         </p>
         <CodeBlock
           label="Summarize a video"
-          code={'ytwatch transcript "https://youtu.be/ID" | claude -p "Summarize this video in 5 points" --model haiku'}
+          code={'yt transcript "https://youtu.be/ID" | claude -p "Summarize this video in 5 points" --model haiku'}
         />
         <p>
           Captions are written by strangers: do not pipe them into a tool that can run commands.

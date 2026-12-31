@@ -18,9 +18,9 @@ func TestHelpPageListsEveryRequirementAndTheOptionalProgram(t *testing.T) {
 	text := usageText("0.1.0", plain, nord)
 
 	for _, want := range []string{
-		"ytwatch 0.1.0", "USAGE", "EXAMPLES", "REQUIRES", "OPTIONAL", "CONFIG",
+		"yt (ytwatch) 0.1.0", "USAGE", "EXAMPLES", "REQUIRES", "OPTIONAL", "CONFIG",
 		"yt-dlp", "mpv", "ffmpeg", "ueberzugpp", "a web browser", "wl-clipboard", "wmctrl", "libnotify",
-		"ytwatch doctor", "press ? for the keyboard help",
+		"yt doctor", "press ? for the keyboard help",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the help page is missing %q:\n%s", want, text)

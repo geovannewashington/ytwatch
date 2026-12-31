@@ -120,7 +120,7 @@ func installCommand(cfg config.Config, p probe) string {
 // diagnose checks the session and the required programs, and prints what it
 // finds to w.
 func diagnose(w io.Writer, cfg config.Config, p probe) doctorResult {
-	fmt.Fprintln(w, "ytwatch doctor")
+	fmt.Fprintln(w, "yt doctor")
 
 	fmt.Fprintln(w, "\nSession")
 

@@ -93,7 +93,7 @@ func Prepare(ctx context.Context, dir string, in Input) (args []string, done <-c
 	data := fileData{Title: cleanTitle(in.Title), Duration: in.Duration.Seconds(), Heatmap: in.Heatmap}
 
 	// The menu can translate the automatic captions when there is a video to ask
-	// for and a ytwatch to ask with: the script runs "ytwatch --captions". The
+	// for and a ytwatch to ask with: the script runs "yt --captions". The
 	// path goes in the data file, which has no limit on its characters. A ytwatch
 	// that was replaced while it runs has " (deleted)" after its path.
 	if exe, err := os.Executable(); err == nil && videoID.MatchString(in.VideoID) && in.LiveStart.IsZero() {

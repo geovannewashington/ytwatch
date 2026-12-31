@@ -538,7 +538,7 @@ func TestTheMenuTranslatesTheAutomaticCaptionsWhenALanguageIsPicked(t *testing.T
 	if err := os.WriteFile(filepath.Join(dir, "ytwatch-ui.lua"), script, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// A stand-in for "ytwatch --captions ID LANG", in a folder with a space in its
+	// A stand-in for "yt --captions ID LANG", in a folder with a space in its
 	// name, as the path of a real one may have.
 	exeDir := filepath.Join(dir, "my bin")
 	if err := os.Mkdir(exeDir, 0o700); err != nil {

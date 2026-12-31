@@ -6,7 +6,9 @@ project_name: ytwatch
 
 builds:
   - id: ytwatch
-    main: ./cmd/ytwatch
+    main: ./cmd/yt
+    # The file in the archive keeps the long name: "ytwatch update" of older
+    # releases and the AUR package look for it. install.sh installs it as yt.
     binary: ytwatch
     env:
       - CGO_ENABLED=0

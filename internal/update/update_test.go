@@ -175,3 +175,43 @@ func TestReplaceSwapsTheFileAndKeepsItWorking(t *testing.T) {
 		t.Error("a folder that does not exist is an error")
 	}
 }
+
+func TestShortNameRenamesTheProgramAndKeepsTheOldNameAsALink(t *testing.T) {
+	dir := t.TempDir()
+	long, short := filepath.Join(dir, "ytwatch"), filepath.Join(dir, "yt")
+	if err := os.WriteFile(long, []byte("program"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := ShortName(long)
+	if err != nil || got != short {
+		t.Fatalf("ShortName = %q, %v", got, err)
+	}
+	if target, err := os.Readlink(long); err != nil || target != "yt" {
+		t.Errorf("ytwatch is a link to %q, %v", target, err)
+	}
+	if data, err := os.ReadFile(long); err != nil || string(data) != "program" {
+		t.Errorf("the old name runs %q, %v", data, err)
+	}
+
+	if got, err := ShortName(short); err != nil || got != short {
+		t.Errorf("a program that is yt already stays: %q, %v", got, err)
+	}
+}
+
+func TestShortNameLeavesAnotherYtAlone(t *testing.T) {
+	dir := t.TempDir()
+	long, short := filepath.Join(dir, "ytwatch"), filepath.Join(dir, "yt")
+	for path, text := range map[string]string{long: "program", short: "something else"} {
+		if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if got, err := ShortName(long); err != nil || got != long {
+		t.Errorf("ShortName = %q, %v", got, err)
+	}
+	if data, _ := os.ReadFile(short); string(data) != "something else" {
+		t.Errorf("the other yt was changed to %q", data)
+	}
+}

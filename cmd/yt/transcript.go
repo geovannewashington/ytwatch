@@ -19,7 +19,7 @@ import (
 // detailsWait is how long the captions wait for the title of the video.
 const detailsWait = 2 * time.Second
 
-// What "ytwatch transcript" uses, as variables so tests do not use the network.
+// What "yt transcript" uses, as variables so tests do not use the network.
 var (
 	transcriptDetails = youtube.FetchDetailsBatch
 	transcriptFetch   = youtube.FetchTranscript
@@ -27,9 +27,9 @@ var (
 	transcriptLookup  = exec.LookPath
 )
 
-// isTranscriptCommand tells whether args are "ytwatch transcript ..." for a
+// isTranscriptCommand tells whether args are "yt transcript ..." for a
 // video: a link or ID, with or without --lang. Any other use of the word, such
-// as "ytwatch transcript of a movie", stays a search.
+// as "yt transcript of a movie", stays a search.
 func isTranscriptCommand(args []string) bool {
 	if len(args) < 2 || args[0] != "transcript" {
 		return false
@@ -77,7 +77,7 @@ func videoIDOf(input string) (string, bool) {
 	return link.VideoID, true
 }
 
-// runTranscript is "ytwatch transcript [--lang LANG] LINK". The text goes to
+// runTranscript is "yt transcript [--lang LANG] LINK". The text goes to
 // stdout and nothing else does, so that it can be piped to another program;
 // the messages go to stderr. It returns the exit code.
 func runTranscript(args []string, cfg config.Config, stdout, stderr io.Writer) int {
@@ -89,7 +89,7 @@ func runTranscript(args []string, cfg config.Config, stdout, stderr io.Writer) i
 	var positional []string
 	for rest := args; ; {
 		if err := fs.Parse(rest); err != nil {
-			fmt.Fprintln(stderr, "usage: ytwatch transcript [--lang LANG] LINK")
+			fmt.Fprintln(stderr, "usage: yt transcript [--lang LANG] LINK")
 			return 2
 		}
 		if fs.NArg() == 0 {
@@ -100,13 +100,13 @@ func runTranscript(args []string, cfg config.Config, stdout, stderr io.Writer) i
 	}
 
 	if len(positional) != 1 {
-		fmt.Fprintln(stderr, "usage: ytwatch transcript [--lang LANG] LINK")
+		fmt.Fprintln(stderr, "usage: yt transcript [--lang LANG] LINK")
 		return 2
 	}
 
 	id, ok := videoIDOf(positional[0])
 	if !ok {
-		fmt.Fprintln(stderr, "ytwatch: that is not a link to a YouTube video")
+		fmt.Fprintln(stderr, "yt: that is not a link to a YouTube video")
 		return 2
 	}
 
@@ -114,13 +114,13 @@ func runTranscript(args []string, cfg config.Config, stdout, stderr io.Writer) i
 	if *lang != "" {
 		var err error
 		if languages, err = config.ParseSubtitleLanguages(*lang); err != nil {
-			fmt.Fprintln(stderr, "ytwatch: --lang:", err)
+			fmt.Fprintln(stderr, "yt: --lang:", err)
 			return 2
 		}
 	}
 
 	if _, err := transcriptLookup("yt-dlp"); err != nil {
-		fmt.Fprintln(stderr, "ytwatch: yt-dlp is required. Run 'ytwatch doctor' to check everything ytwatch needs.")
+		fmt.Fprintln(stderr, "yt: yt-dlp is required. Run 'yt doctor' to check everything ytwatch needs.")
 		return 1
 	}
 
@@ -169,7 +169,7 @@ func runTranscript(args []string, cfg config.Config, stdout, stderr io.Writer) i
 		}
 	}
 	if video.CaptionsKnown && !video.Captions {
-		fmt.Fprintln(stderr, "ytwatch: this video has no captions, so it has no transcript")
+		fmt.Fprintln(stderr, "yt: this video has no captions, so it has no transcript")
 		return 1
 	}
 
@@ -192,7 +192,7 @@ func runTranscript(args []string, cfg config.Config, stdout, stderr io.Writer) i
 
 	paragraphs, _, err := transcriptFetch(ctx, id, loc, languages)
 	if err != nil {
-		fmt.Fprintln(stderr, "ytwatch: no transcript:", err)
+		fmt.Fprintln(stderr, "yt: no transcript:", err)
 		return 1
 	}
 

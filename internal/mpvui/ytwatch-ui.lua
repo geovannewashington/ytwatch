@@ -614,7 +614,7 @@ end
 -- "Off" first. A click on a row picks it, a click anywhere else closes the list.
 -- When the video has automatic captions, a last row opens the list of the
 -- languages YouTube translates them into. A translation is fetched when it is
--- picked, by "ytwatch --captions", because YouTube refuses it to mpv, which has
+-- picked, by "yt --captions", because YouTube refuses it to mpv, which has
 -- no cookies, and the result is added as one more track.
 local MENU_ROWS = 10
 local TRACK_ROWS = 12 -- tracks shown

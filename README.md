@@ -33,22 +33,22 @@ yay -S ytwatch-bin
 **Go 1.23+:**
 
 ```sh
-go install github.com/geovannewashington/ytwatch/cmd/ytwatch@latest
+go install github.com/geovannewashington/ytwatch/cmd/yt@latest
 ```
 
-To update, run `ytwatch update`. On the AUR, use your AUR helper instead.
+To update, run `yt update`. On the AUR, use your AUR helper instead.
 
 ## Dependencies
 
-You need `yt-dlp`, `mpv` and `ffmpeg`. Run `ytwatch doctor` to check them and to see the optional ones.
+You need `yt-dlp`, `mpv` and `ffmpeg`. Run `yt doctor` to check them and to see the optional ones.
 
 ## Start
 
 ```sh
-ytwatch lofi radio
+yt lofi radio
 ```
 
-`Enter` plays, `S` follows a channel, `w` saves for later, and `?` shows every other key.
+The command is `yt`; `ytwatch` works too. `Enter` plays, `S` follows a channel, `w` saves for later, and `?` shows every other key.
 
 ## License
 

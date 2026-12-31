@@ -3172,7 +3172,7 @@ func (m *Model) showSelectedThumbnail() {
 	}
 
 	if !m.overlay.Show(path, m.margin+leftWidth+2, y, rightWidth, thumbRows) {
-		m.status = "Thumbnails are off" + noteMark + "run ytwatch doctor to see why"
+		m.status = "Thumbnails are off" + noteMark + "run yt doctor to see why"
 	}
 }
 

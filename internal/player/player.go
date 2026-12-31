@@ -412,7 +412,7 @@ func Start(videos []media.Video, cfg config.Config, opts Options) (*Process, err
 
 	path, err := exec.LookPath("mpv")
 	if err != nil {
-		return nil, fmt.Errorf("mpv is not installed (run ytwatch doctor)")
+		return nil, fmt.Errorf("mpv is not installed (run yt doctor)")
 	}
 
 	// mpv expands ${...} in a title, so a literal $ is written as $$.
@@ -661,7 +661,7 @@ func OpenURL(url string, cfg config.Config) error {
 	return nil
 }
 
-// DescribeBrowser names the browser OpenURL would use, for ytwatch doctor.
+// DescribeBrowser names the browser OpenURL would use, for yt doctor.
 func DescribeBrowser(cfg config.Config) string {
 	b, err := resolveBrowser(cfg.General.Browser, os.Getenv("BROWSER"), defaultBrowserDesktop(), exec.LookPath)
 	if err != nil {
